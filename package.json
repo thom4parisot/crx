@@ -10,6 +10,7 @@
     "url": "git://github.com/oncletom/crx.git"
   },
   "main": "./src/index.js",
+  "types": "./src/index.d.ts",
   "bin": {
     "crx": "./src/cli.js"
   },
@@ -43,6 +44,7 @@
     "eslint": "^5.16.0",
     "github-changes": "^2.0.0",
     "nyc": "^14.1.1",
-    "tape": "^4.11.0"
+    "tape": "^4.11.0",
+    "typescript": "^5.9.3"
   }
 }
