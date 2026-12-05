@@ -1,4 +1,4 @@
-# crx [![Build Status](https://secure.travis-ci.org/oncletom/crx.svg)](http://travis-ci.org/oncletom/crx) [![Build status](https://ci.appveyor.com/api/projects/status/i8v95qmgwwxic5wn?svg=true)](https://ci.appveyor.com/project/oncletom/crx)
+# crx [![Node.js Unit Tests](https://github.com/thom4parisot/crx/actions/workflows/main.yml/badge.svg)](https://github.com/thom4parisot/crx/actions/workflows/main.yml)
 
 > crx is a utility to **package Google Chrome extensions** via a *Node API* and the *command line*. It is written **purely in JavaScript** and **does not require OpenSSL**!
 
@@ -51,6 +51,30 @@ crx.load( path.resolve(__dirname, './myExtension') )
 
 This module exports the `ChromeExtension` constructor directly, which can take an optional attribute object, which is used to extend the instance.
 
+```js
+const crx = new ChromeExtension({
+  // PEM encoded private key, used to sign the package
+  privateKey: fs.readFileSync('./key.pem'),
+
+  // URL where the .crx file will be downloaded from by Chrome,
+  // written in update.xml by `crx.generateUpdateXML()`.
+  // Only needed if you host the extension yourself, with `update_url` in the manifest.
+  codebase: 'https://example.com/myExtension.crx',
+
+  // Files left out of the package, defaults to ['*.crx'].
+  // A pattern without "/" matches a file or directory name at any depth;
+  // other patterns are relative to the extension root (e.g. 'src/tests/**').
+  // `*.pem`, `.git` and `node_modules` are always left out.
+  ignore: ['*.crx'],
+
+  // CRX format version, defaults to 3.
+  // CRX2 is deprecated: Chrome refuses CRX2 packages since version 73.
+  version: 3
+});
+```
+
+TypeScript definitions are included.
+
 ### crx.load(path|files)
 
 Prepares the temporary workspace for the Chrome Extension located at `path` — which is expected to directly contain `manifest.json`.
@@ -97,33 +121,57 @@ crx.load('/path/to/extension')
   });
 ```
 
-### crx.generateAppId
+### crx.generatePublicKey(format?)
 
-Generates application id (extension id) from given path.
+Resolves with the public key derived from `privateKey`: a DER Buffer by default, or a PEM string with `'pem'`.
 
 ```js
-new crx().generateAppId('/path/to/ext') // epgkjnfaepceeghkjflpimappmlalchn
+crx.generatePublicKey().then(publicKey => {
+  // `key` value of manifest.json, to keep the same extension ID when loaded unpacked
+  const manifestKey = publicKey.toString('base64');
+});
+
+crx.generatePublicKey('pem').then(pem => {
+  // -----BEGIN PUBLIC KEY----- …
+});
+```
+
+### crx.generateAppId(keyOrPath?)
+
+Generates the application id (extension id) from a public key (DER Buffer), a private key (PEM) or a path (unpacked extension).
+Without argument, it uses the `publicKey` attribute, then the `privateKey` attribute.
+
+```js
+new ChromeExtension().generateAppId('/path/to/ext') // epgkjnfaepceeghkjflpimappmlalchn
+new ChromeExtension().generateAppId(fs.readFileSync('./key.pem'))
+new ChromeExtension({ privateKey: fs.readFileSync('./key.pem') }).generateAppId()
 ```
 
 ## CLI API
 
-### crx pack [directory] [--crx-version number] [-o file] [--zip-output file] [-p private-key]
+### crx pack [directory] [-o file] [--stdout] [--zip-output file] [-p private-key] [--crx-version number]
 
-Pack the specified directory into a .crx package, and output it to stdout. If no directory is specified, the current working directory is used.
+Pack the specified directory into a .crx package. If no directory is specified, the current working directory is used.
 
-Use the `--crx-version` option to specify which CRX format version to output. Can be either "2" or "3", defaults to "3".
+By default, the package is written to `<name of the current directory>.crx`, in the current directory.
 
-Use the `-o` option to write the signed extension to a file instead of stdout.
+Use the `-o` option to write the signed extension to another file.
+
+Use the `--stdout` option to write the signed extension to stdout instead of a file.
 
 Use the `--zip-output` option to write the unsigned extension to a file.
 
-Use the `-p` option to specify an external private key. If this is not used, `key.pem` is used from within the directory. If this option is not used and no `key.pem` file exists, one will be generated automatically.
+Use the `-p` option to specify an external private key. If this is not used, `key.pem` is used from the parent of the extension directory. If this option is not used and no `key.pem` file exists, one will be generated automatically.
 
-Use the `-b` option to specify the maximum buffer allowed to generate extension. By default, will rely on `node` internal setting (~200KB).
+Use the `--crx-version` option to specify which CRX format version to output. Can be either "2" or "3", defaults to "3". CRX2 is deprecated.
+
+The `-b` option is deprecated and has no effect.
+
+On error, a message is printed on stderr and the command exits with code 1.
 
 ### crx keygen [directory]
 
-Generate a 2048-bit RSA private key within the directory. This is called automatically if a key is not specified, and `key.pem` does not exist.
+Generate a 2048-bit RSA private key within the directory (or the current directory). This is called automatically by `crx pack` if a key is not specified, and `key.pem` does not exist.
 
 Use the `--force` option to overwrite an existing private key located in the same given folder.
 
@@ -145,7 +193,7 @@ run this:
 
 ```bash
 $ cd myFirstExtension
-$ crx pack -o
+$ crx pack
 ```
 
 to generate this:
@@ -154,8 +202,8 @@ to generate this:
 ├─┬ myFirstExtension
 │ ├── manifest.json
 │ ├── icon.png
-│ └── key.pem
-└── myFirstExtension.crx
+│ └── myFirstExtension.crx
+└── key.pem
 ```
 
 You can also name the output file like this:
@@ -169,10 +217,10 @@ to get the same results, or also pipe to the file manually like this.
 
 ```bash
 $ cd myFirstExtension
-$ crx pack > ../myFirstExtension.crx
+$ crx pack --stdout > ../myFirstExtension.crx
 ```
 
-As you can see a key is generated for you at `key.pem` if none exists. You can also specify an external key. So if you have this:
+As you can see a key is generated for you at `key.pem` (next to the extension directory) if none exists. You can also specify an external key. So if you have this:
 
 ```
 ├─┬ myFirstExtension
@@ -184,7 +232,7 @@ As you can see a key is generated for you at `key.pem` if none exists. You can a
 you can run this:
 
 ```bash
-$ crx pack myFirstExtension -p myPrivateKey.pem -o
+$ crx pack myFirstExtension -p myPrivateKey.pem -o myFirstExtension.crx
 ```
 
 to sign your package without keeping the key in the directory.

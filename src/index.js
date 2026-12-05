@@ -17,13 +17,86 @@ const DEFAULTS = {
   codebase: null,
   path: null,
   src: "**",
+  ignore: ["*.crx"],
   version: 3,
 };
+
+var emittedWarnings = {};
+
+/**
+ * Emits a deprecation warning, once per process.
+ *
+ * @param {string} message
+ * @param {string} code
+ */
+function deprecate (message, code) {
+  if (!emittedWarnings[code]) {
+    emittedWarnings[code] = true;
+    process.emitWarning(message, "DeprecationWarning", code);
+  }
+}
+
+/**
+ * Files that are never packed, whatever the `ignore` option says.
+ * Private keys must not leak into a published extension.
+ */
+const ALWAYS_IGNORED = ["*.pem", ".git", "node_modules"];
+
+/**
+ * A pattern without a slash matches a file or a directory name
+ * at any depth (including the directory content).
+ * Other patterns are relative to the extension root.
+ *
+ * @param {string[]} patterns
+ * @param {string} pattern
+ * @returns {string[]}
+ */
+function toIgnorePatterns (patterns, pattern) {
+  if (pattern.indexOf("/") === -1) {
+    return patterns.concat("**/" + pattern, "**/" + pattern + "/**");
+  }
+
+  return patterns.concat(pattern);
+}
+
+/**
+ * @param {Buffer|string} key
+ * @returns {boolean} true if `key` is a PEM encoded private key
+ */
+function isPrivateKey (key) {
+  return (typeof key === "string" || key instanceof Buffer)
+    && /-----BEGIN (RSA )?PRIVATE KEY-----/.test(key.toString());
+}
+
+/**
+ * @param {Buffer|string} privateKey PEM encoded private key
+ * @param {"der"|"pem"} [format="der"]
+ * @returns {Buffer|string}
+ */
+function publicKeyFrom (privateKey, format) {
+  var key = new RSA(privateKey);
+
+  return key.exportKey(format === "pem" ? "pkcs8-public-pem" : "pkcs8-public-der");
+}
 
 class ChromeExtension {
   constructor(attrs) {
     // Setup defaults
     Object.assign(this, DEFAULTS, attrs);
+
+    // accepts "2" or "3" as well (e.g. from a config file or an env variable)
+    this.version = Number(this.version);
+
+    if (this.version === 2) {
+      deprecate(
+        "CRX2 is deprecated: Chrome refuses CRX2 packages since version 73. Use version 3.",
+        "CRX_DEP_CRX2"
+      );
+    }
+
+    if (this.maxBuffer !== undefined) {
+      deprecate("The maxBuffer option is deprecated and has no effect.", "CRX_DEP_MAXBUFFER");
+    }
 
     this.loaded = false;
   }
@@ -94,26 +167,26 @@ class ChromeExtension {
    * BC BREAK `this.publicKey` is not stored anymore (since 1.0.0)
    * BC BREAK callback parameter has been removed in favor to the promise interface.
    *
-   * @returns {Promise} Resolves to {Buffer} containing the public key
+   * @param {"der"|"pem"} [format="der"] DER (Buffer) or PEM (string, SPKI/PKCS#8 public key)
+   * @returns {Promise} Resolves to a {Buffer} (DER) or a {string} (PEM) containing the public key
    * @example
    *
-   * crx.generatePublicKey(function(publicKey){
+   * crx.generatePublicKey().then(function(publicKey){
    *   // do something with publicKey
+   *   // publicKey.toString("base64") is the `key` value of manifest.json
    * });
    */
-  generatePublicKey () {
+  generatePublicKey (format) {
     var privateKey = this.privateKey;
 
     return new Promise(function(resolve, reject) {
       if (!privateKey) {
-        return reject(
+        return reject(new Error(
           "Impossible to generate a public key: privateKey option has not been defined or is empty."
-        );
+        ));
       }
 
-      var key = new RSA(privateKey);
-
-      resolve(key.exportKey("pkcs8-public-der"));
+      resolve(publicKeyFrom(privateKey, format));
     });
   }
 
@@ -128,7 +201,7 @@ class ChromeExtension {
 
     return new Promise(function(resolve, reject) {
       var archive = archiver("zip", { zlib: { level: 9 }});
-      var contents = Buffer.from("");
+      var chunks = [];
 
       if (!selfie.loaded) {
         throw new Error(
@@ -146,35 +219,39 @@ class ChromeExtension {
         @see https://github.com/oncletom/crx/issues/61
       */
       archive.on("data", function(buf) {
-        contents = Buffer.concat([contents, buf]);
+        chunks.push(buf);
       });
 
       archive.on("finish", function() {
-        resolve(contents);
+        resolve(Buffer.concat(chunks));
       });
 
       archive
         .glob(selfie.src, {
           cwd: selfie.path,
           matchBase: true,
-          ignore: ["*.pem", ".git", "*.crx"]
+          ignore: ALWAYS_IGNORED.concat(selfie.ignore).reduce(toIgnorePatterns, [])
         })
         .finalize();
     });
   }
 
   /**
-   * Generates an appId from the publicKey.
-   * Public key has to be set for this to work, otherwise an error is thrown.
+   * Generates an appId from a public key, a private key (PEM) or a path.
+   * Without argument, uses `publicKey`, then `privateKey`; throws if none is set.
    *
    * BC BREAK `this.appId` is not stored anymore (since 1.0.0)
    * BC BREAK introduced `publicKey` parameter as it is not stored any more since 2.0.0
    *
-   * @param {Buffer|string} [publicKey] the public key to use to generate the app ID
+   * @param {Buffer|string} [keyOrPath] a public key (DER), a private key (PEM) or a path
    * @returns {string}
    */
   generateAppId (keyOrPath) {
-    keyOrPath = keyOrPath || this.publicKey;
+    keyOrPath = keyOrPath || this.publicKey || this.privateKey;
+
+    if (isPrivateKey(keyOrPath)) {
+      keyOrPath = publicKeyFrom(keyOrPath);
+    }
 
     if (typeof keyOrPath !== "string" && !(keyOrPath instanceof Buffer)) {
       throw new Error("Public key is neither set, nor given");

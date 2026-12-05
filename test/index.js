@@ -2,6 +2,8 @@
 'use strict';
 
 var fs = require("fs");
+var os = require("os");
+var path = require("path");
 var test = require("tape");
 var Zip = require("adm-zip");
 var ChromeExtension = require("../");
@@ -23,10 +25,11 @@ function newCrx(opts){
 const TESTS = {};
 
 TESTS.ChromeExtension = function(t, opts){
-  t.plan(2);
+  t.plan(3);
 
   t.throws(() => ChromeExtension({}));
   t.ok(newCrx(opts));
+  t.equal(newCrx({version: "2"}).version, 2, "version given as a string");
 };
 
 
@@ -68,24 +71,6 @@ TESTS.load = function(t, opts){
   })
 };
 
-TESTS.pack = function(t, opts){
-  t.plan(1);
-
-  var crx = newCrx(opts);
-  crx.pack().then(function(packageData){
-    t.ok(packageData instanceof Buffer);
-  })
-  .catch(t.error.bind(t));
-};
-
-TESTS.writeFile = function(t, opts){
-  t.plan(1);
-
-  var crx = newCrx(opts);
-
-  t.throws(() => crx.writeFile('/tmp/crx'));
-};
-
 TESTS.loadContents = function(t, opts){
   t.plan(3);
 
@@ -121,54 +106,105 @@ TESTS.loadContents = function(t, opts){
 };
 
 
-TESTS.generateUpdateXML = function(t, opts){
-  t.plan(3);
+function zipEntries(packageData){
+  return new Zip(packageData)
+    .getEntries()
+    .map(entry => entry.entryName)
+    .filter(name => name.slice(-1) !== "/")
+    .sort((a, b) => a.localeCompare(b));
+}
 
-  t.throws(() => new ChromeExtension({}).generateUpdateXML(), 'No URL provided for update.xml');
+TESTS.ignore = function(t, opts){
+  t.plan(2);
 
-  var crx = newCrx(opts);
-  var expected = crx.version === 2 ? updateXml2 : updateXml3; 
+  // nested files that must be left out by default
+  var root = fs.mkdtempSync(join(os.tmpdir(), "crx-ignore-"));
+  [
+    "manifest.json",
+    "a.crx",
+    "key.pem",
+    "sub/ok.js",
+    "sub/key.pem",
+    "sub/b.crx",
+    "sub/.git/HEAD",
+    "node_modules/foo/index.js",
+    "sub/node_modules/bar/index.js",
+    "lib/vendor/x.js",
+  ].forEach(function(file){
+    var filePath = join(root, file);
+    fs.mkdirSync(path.dirname(filePath), {recursive: true});
+    fs.writeFileSync(filePath, file === "manifest.json" ? JSON.stringify({version: "1.0"}) : "x");
+  });
 
-  crx.pack().then(function(){
-    var xmlBuffer = crx.generateUpdateXML();
+  var crx = newCrx(Object.assign({rootDirectory: root}, opts));
 
-    t.equals(xmlBuffer.toString(), expected.toString());
-  })
-  .catch(t.error.bind(t));
-
-  var crxCustom = newCrx(opts);
-  crxCustom.load().then(() => {
-    crxCustom.manifest.minimum_chrome_version = '99.99.99-crxtest';
-    crxCustom.pack().then(function(){
-      var xmlBuffer = crxCustom.generateUpdateXML();
-
-      t.equals(xmlBuffer.toString(), updateXmlCustom.toString());
+  crx.load()
+    .then(() => crx.loadContents())
+    .then(function(packageData){
+      t.deepEqual(zipEntries(packageData), ["lib/vendor/x.js", "manifest.json", "sub/ok.js"]);
     })
     .catch(t.error.bind(t));
-  });
+
+  // custom list: keeps .crx, still drops keys and node_modules
+  var custom = newCrx(Object.assign({rootDirectory: root, ignore: ["lib/vendor/**"]}, opts));
+
+  custom.load()
+    .then(() => custom.loadContents())
+    .then(function(packageData){
+      t.deepEqual(zipEntries(packageData), [
+        "a.crx",
+        "manifest.json",
+        "sub/b.crx",
+        "sub/ok.js",
+      ]);
+    })
+    .catch(t.error.bind(t));
+};
+
+TESTS.generateUpdateXML = function(t, opts){
+  t.plan(2);
+
+  t.throws(() => new ChromeExtension({}).generateUpdateXML(), /No URL provided for update.xml/);
+
+  var crx = newCrx(opts);
+  crx.load().then(() => {
+    crx.manifest.minimum_chrome_version = '99.99.99-crxtest';
+    t.equals(crx.generateUpdateXML().toString(), updateXmlCustom.toString());
+  })
+  .catch(t.error.bind(t));
 };
 
 TESTS.generatePublicKey = function(t, opts) {
-  t.plan(2);
+  t.plan(4);
 
   var crx = newCrx(opts);
   crx.privateKey = null;
 
   crx.generatePublicKey().catch(function(err){
-    t.ok(err);
+    t.ok(err instanceof Error);
+    t.ok(/privateKey option has not been defined/.test(err.message));
   });
 
   newCrx(opts).generatePublicKey().then(function(publicKey){
     t.equals(publicKey.length, 162);
   });
+
+  newCrx(opts).generatePublicKey("pem").then(function(publicKey){
+    t.equals(publicKey, fs.readFileSync(join(__dirname, "expectations", "public-key.pem"), "utf8").trim());
+  });
 };
 
 TESTS.generateAppId = function(t, opts) {
-  t.plan(4);
+  t.plan(7);
 
-  t.throws(function() { newCrx(opts).generateAppId(); }, /Public key is neither set, nor given/);
+  t.throws(function() { newCrx(Object.assign({}, opts, {privateKey: null})).generateAppId(); }, /Public key is neither set, nor given/);
 
   var crx = newCrx(opts)
+
+  // from Private Key (given, or set on the instance)
+  t.equals(crx.generateAppId(privateKey), 'eoilidhiokfphdhpmhoaengdkehanjif');
+  t.equals(crx.generateAppId(privateKey.toString()), 'eoilidhiokfphdhpmhoaengdkehanjif');
+  t.equals(crx.generateAppId(), 'eoilidhiokfphdhpmhoaengdkehanjif');
 
   // from Public Key
   crx.generatePublicKey().then(function(publicKey){
@@ -183,32 +219,47 @@ TESTS.generateAppId = function(t, opts) {
   t.equals(crx.generateAppId('c:\\a'), 'igchicfaapedlfgmepccnpolhajaphik');
 };
 
-TESTS["end to end"] = function (t, opts) {
-  var crx = newCrx(opts);
+// Runs first: warnings are emitted once per process
+test("deprecation warnings", function(t){
+  var warnings = [];
+  var onWarning = w => warnings.push(w.code);
 
-  crx.load()
-    .then(function(crx) {
-      return crx.pack();
-    })
-    .then(function(crxBuffer) {
-      fs.writeFile('build.crx', crxBuffer, t.error);
-      fs.writeFile('update.xml', crx.generateUpdateXML(), t.error);
-    })
-    .then(t.end);
-};
+  process.on("warning", onWarning);
 
-// Setup list of different configurations to test
-// Each key is the test name prefix.
-// Each value is an options obect to be passed to test implementation.
-const TEST_OPTIONS = {
-  "": undefined, // use defaults
-  v2: {version: 2},
-  v3: {version: 3}
-};
+  new ChromeExtension({version: 2});
+  new ChromeExtension({version: 2});
+  new ChromeExtension({maxBuffer: 1000});
+  new ChromeExtension({maxBuffer: undefined, version: 3});
 
-// Run whole list of tests for each of the configurations
-Reflect.ownKeys(TEST_OPTIONS).forEach(key => {
-  for (const name in TESTS) {
-    test(`${key}: ${name}`, t => TESTS[name](t, TEST_OPTIONS[key]));
-  }
+  // warnings are emitted on next tick
+  setImmediate(function(){
+    process.removeListener("warning", onWarning);
+    t.deepEqual(warnings, ["CRX_DEP_CRX2", "CRX_DEP_MAXBUFFER"], "each warning emitted once");
+    t.end();
+  });
+});
+
+// Run once: these tests do not depend on the CRX version
+for (const name in TESTS) {
+  test(name, t => TESTS[name](t));
+}
+
+// Run for each CRX version: package format and update.xml
+[
+  {version: 2, updateXml: updateXml2},
+  {version: 3, updateXml: updateXml3}
+].forEach(function(config){
+  test(`v${config.version}: pack`, function(t){
+    t.plan(3);
+
+    var crx = newCrx({version: config.version});
+
+    crx.pack()
+      .then(function(crxBuffer){
+        t.equals(crxBuffer.slice(0, 4).toString(), "Cr24", "magic number");
+        t.equals(crxBuffer[4], config.version, "format version");
+        t.equals(crx.generateUpdateXML().toString(), config.updateXml.toString());
+      })
+      .catch(t.error.bind(t));
+  });
 });

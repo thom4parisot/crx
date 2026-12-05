@@ -1,5 +1,32 @@
 ## Change Log
 
+### 5.1.0 (unreleased)
+
+Maintenance release, no breaking change. Last series supporting Node ≥ 10 and CommonJS: v6 will be ESM-only and require Node ≥ 26.
+
+**Fixes**
+- Much faster packing of large extensions: the zip is no longer copied on every chunk (50 MB: 18 s → 1.2 s) (#149).
+- Ignore patterns apply at any depth: a private key (`*.pem`) or a `.crx` file in a subdirectory is no longer packed.
+- `generatePublicKey()` rejects with an actual `Error` when `privateKey` is missing.
+- CLI: errors are printed on one line (`crx: …`), without stack trace, with exit code 1, whatever the Node version.
+- CLI: `keygen` no longer uses `fs.exists`; file writes are awaited.
+
+**Features**
+- `ignore` option (#131, #133). `*.pem`, `.git` and `node_modules` are always left out.
+- `generatePublicKey('pem')` returns the public key as PEM (#84).
+- `generateAppId()` accepts a PEM private key, and falls back to `privateKey` when `publicKey` is not set (#72).
+- CLI: `--stdout` option.
+- TypeScript definitions (`types.d.ts`) (#82, #135).
+
+**Deprecations**
+- CRX2 (`version: 2`, `--crx-version 2`): Chrome refuses this format since version 73.
+- `maxBuffer` option / `-b`: has no effect.
+
+**Maintenance**
+- CI on GitHub Actions: Node 10, 14, 18, 22 and 26, plus Windows (line endings set by `.gitattributes`).
+- `files` field instead of `.npmignore`; `github-changes` removed.
+- Constructor options and `codebase` documented (#60, #74).
+
 ### 5.0.1 (2019/07/22 09:57 +00:00)
 - [#107](https://github.com/oncletom/crx/pull/107) fix: loading relative path (@ahwayakchih)
 
