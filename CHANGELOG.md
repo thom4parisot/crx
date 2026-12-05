@@ -39,7 +39,6 @@ Maintenance release, no breaking change. Last series supporting Node ≥ 10 and 
 - `generatePublicKey()` rejects with an actual `Error` when `privateKey` is missing.
 - CLI: errors are printed on one line (`crx: …`), without stack trace, with exit code 1, whatever the Node version.
 - CLI: `keygen` no longer uses `fs.exists`; file writes are awaited.
-- `version: "2"` (string) now produces a CRX2 package; it used to produce CRX3 while `generateUpdateXML()` treated it as CRX2.
 
 **Features**
 
@@ -56,8 +55,7 @@ Maintenance release, no breaking change. Last series supporting Node ≥ 10 and 
 
 **Maintenance**
 
-- CI on GitHub Actions: Node 10, 22 and 26 on Ubuntu, Node 26 on Windows, no allowed failures (line endings set by `.gitattributes`).
-- Release procedure documented in `RELEASE.md`.
+- CI on GitHub Actions: Node 10, 14, 18, 22 and 26, plus Windows (line endings set by `.gitattributes`).
 - `files` field instead of `.npmignore`; `github-changes` removed.
 - Constructor options and `codebase` documented (#60, #74).
 
