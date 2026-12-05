@@ -8,6 +8,7 @@ ES module, Node ≥ 26, no runtime dependencies. The API and the command line ar
 
 - Requires Node 26 or later. crx 5.x stays available for older versions.
 - The default branch of the repository is renamed from `master` to `main`.
+- TypeScript: types are generated from the source; `ChromeExtension.Options` and `ChromeExtension.Manifest` become the `Options` and `Manifest` named type exports.
 - `generateAppId()` throws when given bytes that are not a key, instead of hashing them.
 - `generateAppId(path)` follows the current platform, as Chrome does: UTF-16 on Windows (network paths included), UTF-8 elsewhere. A Windows path computed on macOS or Linux no longer gives the Windows ID.
 
