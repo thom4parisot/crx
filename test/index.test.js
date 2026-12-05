@@ -59,6 +59,13 @@ it("ChromeExtension", () => {
   assert.ok(newCrx());
 });
 
+it("exposes the CRX format versions as static constants", () => {
+  assert.equal(ChromeExtension.CRX_V2, 2);
+  assert.equal(ChromeExtension.CRX_V3, 3);
+  assert.equal(new ChromeExtension().version, ChromeExtension.CRX_V3, "CRX3 by default");
+  assert.equal(newCrx({ version: ChromeExtension.CRX_V2 }).version, 2);
+});
+
 describe("load()", () => {
   it("loads the root directory", async () => {
     const crx = await newCrx().load();

@@ -30,9 +30,11 @@ import { zip } from "./zip.js";
  * @property {string | null} [path]
  * @property {string} [src]
  * @property {string[]} [ignore] Patterns of files to leave out, defaults to
- *   `["*.crx", "node_modules"]`. A pattern without "/" matches at any depth.
- *   `*.pem` and `.git` are always left out.
- * @property {CrxVersion} [version]
+ *   `["*.crx"]`. A pattern without "/" matches at any depth.
+ *   `*.pem`, `.git` and `node_modules` are always left out.
+ * @property {CrxVersion | `${CrxVersion}`} [version] CRX format version:
+ *   `ChromeExtension.CRX_V3` (default) or `ChromeExtension.CRX_V2`. Also
+ *   accepted as a number or a string.
  * @property {number} [maxBuffer] Deprecated, has no effect.
  */
 
@@ -44,15 +46,14 @@ const DEFAULTS = {
   codebase: null,
   path: null,
   src: "**",
-  ignore: ["*.crx", "node_modules"],
-  version: 3,
+  ignore: ["*.crx"],
 };
 
 /**
  * Files that are never packed, whatever the `ignore` option says.
  * Private keys must not leak into a published extension.
  */
-const ALWAYS_IGNORED = ["*.pem", ".git"];
+const ALWAYS_IGNORED = ["*.pem", ".git", "node_modules"];
 
 /** @type {Set<string>} */
 const emittedWarnings = new Set();
@@ -116,6 +117,20 @@ async function listFiles(cwd, src, ignore) {
 
 class ChromeExtension {
   /**
+   * CRX2 format. Deprecated: Chrome refuses it since version 73.
+   *
+   * @type {2}
+   */
+  static CRX_V2 = 2;
+
+  /**
+   * CRX3 format, the default.
+   *
+   * @type {3}
+   */
+  static CRX_V3 = 3;
+
+  /**
    * @param {Options} [attrs]
    */
   constructor(attrs) {
@@ -136,7 +151,7 @@ class ChromeExtension {
     /** @type {string[]} */
     this.ignore = DEFAULTS.ignore;
     /** @type {CrxVersion} */
-    this.version = /** @type {CrxVersion} */ (DEFAULTS.version);
+    this.version = /** @type {CrxVersion} */ (ChromeExtension.CRX_V3);
     /** @type {number | undefined} */
     this.maxBuffer = undefined;
     /** @type {Manifest} */
@@ -144,7 +159,10 @@ class ChromeExtension {
 
     Object.assign(this, attrs);
 
-    if (this.version === 2) {
+    // Accepts "2" or "3" as well (e.g. from a config file or an environment variable).
+    this.version = /** @type {CrxVersion} */ (Number(this.version));
+
+    if (this.version === ChromeExtension.CRX_V2) {
       deprecate(
         "CRX2 is deprecated: Chrome refuses CRX2 packages since version 73. Use version 3.",
         "CRX_DEP_CRX2",
@@ -183,7 +201,7 @@ class ChromeExtension {
     this.publicKey = publicKey;
 
     const privateKey = /** @type {Buffer | string} */ (this.privateKey);
-    if (this.version === 2) {
+    if (this.version === ChromeExtension.CRX_V2) {
       return crx2(privateKey, publicKey, contents);
     }
 

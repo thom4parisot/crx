@@ -7,11 +7,13 @@ ES module, Node ≥ 26, no runtime dependencies. The API and the command line ar
 **Breaking changes**
 
 - Requires Node 26 or later. crx 5.x stays available for older versions.
+- The default branch of the repository is renamed from `master` to `main`.
 - `generateAppId()` throws when given bytes that are not a key, instead of hashing them.
 - `generateAppId(path)` follows the current platform, as Chrome does: UTF-16 on Windows (network paths included), UTF-8 elsewhere. A Windows path computed on macOS or Linux no longer gives the Windows ID.
 
 **Changes**
 
+- `ChromeExtension.CRX_V2` and `ChromeExtension.CRX_V3` static constants for the `version` option; `CRX_V3` is the default. Numbers and strings are still accepted.
 - Zip archives are built by crx itself (zlib deflate, `fs.glob`), instead of archiver: files are sorted and dated 1980-01-01, so the same extension gives the same package.
 - RSA keys use `node:crypto` instead of node-rsa; `generatePublicKey()` and `generateAppId()` accept a PEM public key.
 - The CRX3 header is encoded without pbf; packages are byte for byte identical to crx 5.x.
@@ -24,7 +26,7 @@ ES module, Node ≥ 26, no runtime dependencies. The API and the command line ar
 - oxlint and oxfmt instead of eslint.
 - CI on Node 26: Linux, macOS and Windows.
 
-### 5.1.0 (unreleased)
+### 5.1.0 (2026/12/05)
 
 Maintenance release, no breaking change. Last series supporting Node ≥ 10 and CommonJS: v6 will be ESM-only and require Node ≥ 26.
 
@@ -35,10 +37,11 @@ Maintenance release, no breaking change. Last series supporting Node ≥ 10 and 
 - `generatePublicKey()` rejects with an actual `Error` when `privateKey` is missing.
 - CLI: errors are printed on one line (`crx: …`), without stack trace, with exit code 1, whatever the Node version.
 - CLI: `keygen` no longer uses `fs.exists`; file writes are awaited.
+- `version: "2"` (string) now produces a CRX2 package; it used to produce CRX3 while `generateUpdateXML()` treated it as CRX2.
 
 **Features**
 
-- `ignore` option (#131, #133); `node_modules` is now left out by default. `*.pem` and `.git` are always left out.
+- `ignore` option (#131, #133). `*.pem`, `.git` and `node_modules` are always left out.
 - `generatePublicKey('pem')` returns the public key as PEM (#84).
 - `generateAppId()` accepts a PEM private key, and falls back to `privateKey` when `publicKey` is not set (#72).
 - CLI: `--stdout` option.
@@ -51,7 +54,8 @@ Maintenance release, no breaking change. Last series supporting Node ≥ 10 and 
 
 **Maintenance**
 
-- CI on GitHub Actions: Node 10, 14, 18, 22 and 26, plus Windows (line endings set by `.gitattributes`).
+- CI on GitHub Actions: Node 10, 22 and 26 on Ubuntu, Node 26 on Windows, no allowed failures (line endings set by `.gitattributes`).
+- Release procedure documented in `RELEASE.md`.
 - `files` field instead of `.npmignore`; `github-changes` removed.
 - Constructor options and `codebase` documented (#60, #74).
 

@@ -76,9 +76,9 @@ const crx = new ChromeExtension({
   // `*.pem` and `.git` files are always left out.
   ignore: ["*.crx", "node_modules"],
 
-  // CRX format version, defaults to 3.
+  // CRX format version: ChromeExtension.CRX_V3 (default) or ChromeExtension.CRX_V2.
   // CRX2 is deprecated: Chrome refuses CRX2 packages since version 73.
-  version: 3,
+  version: ChromeExtension.CRX_V3,
 });
 ```
 
