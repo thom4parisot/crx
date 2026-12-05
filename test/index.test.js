@@ -57,6 +57,7 @@ it("ChromeExtension", () => {
   // @ts-expect-error: a class needs `new`.
   assert.throws(() => ChromeExtension({}));
   assert.ok(newCrx());
+  assert.equal(newCrx({ version: "2" }).version, 2, "version given as a string");
 });
 
 it("exposes the CRX format versions as static constants", () => {
@@ -152,7 +153,7 @@ describe("ignore option", () => {
     writeFileSync(filePath, file === "manifest.json" ? JSON.stringify({ version: "1.0" }) : "x");
   }
 
-  it("leaves out keys, .git, .crx and node_modules by default", async () => {
+  it("leaves out keys, .git, node_modules and .crx by default", async () => {
     const crx = await newCrx({ rootDirectory: root }).load();
     assert.deepEqual(zipEntries(await crx.loadContents()), [
       "lib/vendor/x.js",
@@ -161,14 +162,12 @@ describe("ignore option", () => {
     ]);
   });
 
-  it("accepts a custom list, keys still left out", async () => {
+  it("accepts a custom list, keys, .git and node_modules still left out", async () => {
     const crx = await newCrx({ rootDirectory: root, ignore: ["lib/vendor/**"] }).load();
     assert.deepEqual(zipEntries(await crx.loadContents()), [
       "a.crx",
       "manifest.json",
-      "node_modules/foo/index.js",
       "sub/b.crx",
-      "sub/node_modules/bar/index.js",
       "sub/ok.js",
     ]);
   });

@@ -33,8 +33,7 @@
     "format": "oxfmt",
     "typecheck": "tsc --noEmit",
     "build:types": "tsc -p tsconfig.types.json",
-    "prepack": "npm run build:types",
-    "version": "git add CHANGELOG.md"
+    "prepack": "npm run build:types"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
