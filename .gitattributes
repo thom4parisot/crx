@@ -1,4 +1,4 @@
-# Fins de ligne LF partout, y compris sous Windows,
-# pour que les comparaisons de fichiers attendus (XML) soient stables.
+# LF line endings everywhere, Windows included,
+# so that comparisons with expected files (XML) are stable.
 * text=auto eol=lf
 *.png binary
