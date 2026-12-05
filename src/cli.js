@@ -6,9 +6,7 @@ import { parseArgs } from "node:util";
 import ChromeExtension from "./index.js";
 import { generatePrivateKey } from "./keys.js";
 
-const { version } = JSON.parse(
-  await readFile(new URL("../package.json", import.meta.url), "utf8"),
-);
+const { version } = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
 
 const HELP = `Usage: crx [options] [command]
 

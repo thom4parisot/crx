@@ -218,7 +218,10 @@ describe("generateAppId()", () => {
   });
 
   it("uses a path", { skip: process.platform === "win32" && "POSIX only" }, () => {
-    assert.equal(newCrx().generateAppId("/usr/local/extension"), "ioglhmppkolgcgoonkfdbjkcedfjhbcd");
+    assert.equal(
+      newCrx().generateAppId("/usr/local/extension"),
+      "ioglhmppkolgcgoonkfdbjkcedfjhbcd",
+    );
   });
 });
 

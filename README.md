@@ -1,12 +1,12 @@
 # crx [![Node.js Unit Tests](https://github.com/thom4parisot/crx/actions/workflows/main.yml/badge.svg)](https://github.com/thom4parisot/crx/actions/workflows/main.yml)
 
-> crx is a utility to **package Google Chrome extensions** via a *Node API* and the *command line*. It is written **purely in JavaScript**, has **no dependencies** and **does not require OpenSSL**!
+> crx is a utility to **package Google Chrome extensions** via a _Node API_ and the _command line_. It is written **purely in JavaScript**, has **no dependencies** and **does not require OpenSSL**!
 
 Packages are available to use `crx` with:
 
-- *grunt*: [grunt-crx](https://npmjs.com/grunt-crx)
-- *gulp*: [gulp-crx-pack](https://npmjs.com/gulp-crx-pack)
-- *webpack*: [crx-webpack-plugin](https://npmjs.com/crx-webpack-plugin)
+- _grunt_: [grunt-crx](https://npmjs.com/grunt-crx)
+- _gulp_: [gulp-crx-pack](https://npmjs.com/gulp-crx-pack)
+- _webpack_: [crx-webpack-plugin](https://npmjs.com/crx-webpack-plugin)
 
 **Compatibility**: crx 6 is an ES module and requires `node>=26`. Use crx 5 for older Node versions.
 
@@ -31,29 +31,31 @@ $ npm install crx
 Asynchronous functions returns a native ECMAScript Promise.
 
 ```js
-import fs from 'node:fs';
-import path from 'node:path';
-import ChromeExtension from 'crx';
+import fs from "node:fs";
+import path from "node:path";
+import ChromeExtension from "crx";
 
 const crx = new ChromeExtension({
-  codebase: 'http://localhost:8000/myExtension.crx',
-  privateKey: fs.readFileSync('./key.pem')
+  codebase: "http://localhost:8000/myExtension.crx",
+  privateKey: fs.readFileSync("./key.pem"),
 });
 
-crx.load( path.resolve(import.meta.dirname, './myExtension') )
-  .then(crx => crx.pack())
-  .then(crxBuffer => {
-    const updateXML = crx.generateUpdateXML()
+crx
+  .load(path.resolve(import.meta.dirname, "./myExtension"))
+  .then((crx) => crx.pack())
+  .then((crxBuffer) => {
+    const updateXML = crx.generateUpdateXML();
 
-    fs.writeFileSync('../update.xml', updateXML);
-    fs.writeFileSync('../myExtension.crx', crxBuffer);
+    fs.writeFileSync("../update.xml", updateXML);
+    fs.writeFileSync("../myExtension.crx", crxBuffer);
   })
-  .catch(err=>{
-    console.error( err );
+  .catch((err) => {
+    console.error(err);
   });
 ```
 
 ### import ChromeExtension from "crx"
+
 ### crx = new ChromeExtension(attrs)
 
 This module exports the `ChromeExtension` class as its default export, and `require("crx")` returns it as well. The constructor can take an optional attribute object, which is used to extend the instance.
@@ -61,22 +63,22 @@ This module exports the `ChromeExtension` class as its default export, and `requ
 ```js
 const crx = new ChromeExtension({
   // PEM encoded private key, used to sign the package
-  privateKey: fs.readFileSync('./key.pem'),
+  privateKey: fs.readFileSync("./key.pem"),
 
   // URL where the .crx file will be downloaded from by Chrome,
   // written in update.xml by `crx.generateUpdateXML()`.
   // Only needed if you host the extension yourself, with `update_url` in the manifest.
-  codebase: 'https://example.com/myExtension.crx',
+  codebase: "https://example.com/myExtension.crx",
 
-  // Files left out of the package, defaults to ['*.crx'].
+  // Files left out of the package, defaults to ['*.crx', 'node_modules'].
   // A pattern without "/" matches a file or directory name at any depth;
   // other patterns are relative to the extension root (e.g. 'src/tests/**').
-  // `*.pem`, `.git` and `node_modules` are always left out.
-  ignore: ['*.crx'],
+  // `*.pem` and `.git` files are always left out.
+  ignore: ["*.crx", "node_modules"],
 
   // CRX format version, defaults to 3.
   // CRX2 is deprecated: Chrome refuses CRX2 packages since version 73.
-  version: 3
+  version: 3,
 });
 ```
 
@@ -87,7 +89,7 @@ TypeScript definitions are included, generated from the JSDoc comments of the so
 Prepares the temporary workspace for the Chrome Extension located at `path` — which is expected to directly contain `manifest.json`.
 
 ```js
-crx.load('/path/to/extension').then(crx => {
+crx.load("/path/to/extension").then((crx) => {
   // ...
 });
 ```
@@ -95,7 +97,7 @@ crx.load('/path/to/extension').then(crx => {
 Alternatively, you can pass a list of files — the first `manifest.json` file to be found will be considered as the root of the application.
 
 ```js
-crx.load(['/my/extension/manifest.json', '/my/extension/background.json']).then(crx => {
+crx.load(["/my/extension/manifest.json", "/my/extension/background.json"]).then((crx) => {
   // ...
 });
 ```
@@ -105,10 +107,11 @@ crx.load(['/my/extension/manifest.json', '/my/extension/background.json']).then(
 Packs the Chrome Extension and resolves the promise with a Buffer containing the `.crx` file.
 
 ```js
-crx.load('/path/to/extension')
-  .then(crx => crx.pack())
-  .then(crxBuffer => {
-    fs.writeFileSync('/tmp/foobar.crx', crxBuffer);
+crx
+  .load("/path/to/extension")
+  .then((crx) => crx.pack())
+  .then((crxBuffer) => {
+    fs.writeFileSync("/tmp/foobar.crx", crxBuffer);
   });
 ```
 
@@ -133,12 +136,12 @@ crx.load('/path/to/extension')
 Resolves with the public key derived from `privateKey`: a DER Buffer by default, or a PEM string with `'pem'`.
 
 ```js
-crx.generatePublicKey().then(publicKey => {
+crx.generatePublicKey().then((publicKey) => {
   // `key` value of manifest.json, to keep the same extension ID when loaded unpacked
-  const manifestKey = publicKey.toString('base64');
+  const manifestKey = publicKey.toString("base64");
 });
 
-crx.generatePublicKey('pem').then(pem => {
+crx.generatePublicKey("pem").then((pem) => {
   // -----BEGIN PUBLIC KEY----- …
 });
 ```
@@ -151,9 +154,9 @@ Without argument, it uses the `publicKey` attribute, then the `privateKey` attri
 A path is hashed as Chrome does on the current platform: in UTF-16 with an uppercase drive letter on Windows, in UTF-8 elsewhere.
 
 ```js
-new ChromeExtension().generateAppId('/path/to/ext') // epgkjnfaepceeghkjflpimappmlalchn
-new ChromeExtension().generateAppId(fs.readFileSync('./key.pem'))
-new ChromeExtension({ privateKey: fs.readFileSync('./key.pem') }).generateAppId()
+new ChromeExtension().generateAppId("/path/to/ext"); // epgkjnfaepceeghkjflpimappmlalchn
+new ChromeExtension().generateAppId(fs.readFileSync("./key.pem"));
+new ChromeExtension({ privateKey: fs.readFileSync("./key.pem") }).generateAppId();
 ```
 
 ## CLI API

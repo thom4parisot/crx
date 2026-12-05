@@ -15,8 +15,7 @@ import {
  * @param {number} seed
  * @returns {Buffer}
  */
-const bytes = (length, seed) =>
-  Buffer.from(Array.from({ length }, (_, i) => (i * 7 + seed) % 256));
+const bytes = (length, seed) => Buffer.from(Array.from({ length }, (_, i) => (i * 7 + seed) % 256));
 
 const sha256 = (/** @type {Uint8Array} */ b) => createHash("sha256").update(b).digest("hex");
 

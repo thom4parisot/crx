@@ -156,9 +156,6 @@ describe("cli", () => {
       /^crx: ENOENT.*manifest\.json/,
     );
     // A directory instead of a key file.
-    assertCleanError(
-      await crx(["pack", EXTENSION, "-p", here, "-o", "out.crx"]),
-      /^crx: EISDIR/,
-    );
+    assertCleanError(await crx(["pack", EXTENSION, "-p", here, "-o", "out.crx"]), /^crx: EISDIR/);
   });
 });
