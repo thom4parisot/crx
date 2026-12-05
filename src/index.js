@@ -17,8 +17,32 @@ const DEFAULTS = {
   codebase: null,
   path: null,
   src: "**",
+  ignore: ["*.crx", "node_modules"],
   version: 3,
 };
+
+/**
+ * Files that are never packed, whatever the `ignore` option says.
+ * Private keys must not leak into a published extension.
+ */
+const ALWAYS_IGNORED = ["*.pem", ".git"];
+
+/**
+ * A pattern without a slash matches a file or a directory name
+ * at any depth (including the directory content).
+ * Other patterns are relative to the extension root.
+ *
+ * @param {string[]} patterns
+ * @param {string} pattern
+ * @returns {string[]}
+ */
+function toIgnorePatterns (patterns, pattern) {
+  if (pattern.indexOf("/") === -1) {
+    return patterns.concat("**/" + pattern, "**/" + pattern + "/**");
+  }
+
+  return patterns.concat(pattern);
+}
 
 class ChromeExtension {
   constructor(attrs) {
@@ -157,7 +181,7 @@ class ChromeExtension {
         .glob(selfie.src, {
           cwd: selfie.path,
           matchBase: true,
-          ignore: ["*.pem", ".git", "*.crx"]
+          ignore: ALWAYS_IGNORED.concat(selfie.ignore).reduce(toIgnorePatterns, [])
         })
         .finalize();
     });

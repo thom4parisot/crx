@@ -2,6 +2,8 @@
 'use strict';
 
 var fs = require("fs");
+var os = require("os");
+var path = require("path");
 var test = require("tape");
 var Zip = require("adm-zip");
 var ChromeExtension = require("../");
@@ -120,6 +122,63 @@ TESTS.loadContents = function(t, opts){
   .catch(t.error.bind(t));
 };
 
+
+function zipEntries(packageData){
+  return new Zip(packageData)
+    .getEntries()
+    .map(entry => entry.entryName)
+    .filter(name => name.slice(-1) !== "/")
+    .sort((a, b) => a.localeCompare(b));
+}
+
+TESTS.ignore = function(t, opts){
+  t.plan(2);
+
+  // nested files that must be left out by default
+  var root = fs.mkdtempSync(join(os.tmpdir(), "crx-ignore-"));
+  [
+    "manifest.json",
+    "a.crx",
+    "key.pem",
+    "sub/ok.js",
+    "sub/key.pem",
+    "sub/b.crx",
+    "sub/.git/HEAD",
+    "node_modules/foo/index.js",
+    "sub/node_modules/bar/index.js",
+    "lib/vendor/x.js",
+  ].forEach(function(file){
+    var filePath = join(root, file);
+    fs.mkdirSync(path.dirname(filePath), {recursive: true});
+    fs.writeFileSync(filePath, file === "manifest.json" ? JSON.stringify({version: "1.0"}) : "x");
+  });
+
+  var crx = newCrx(Object.assign({rootDirectory: root}, opts));
+
+  crx.load()
+    .then(() => crx.loadContents())
+    .then(function(packageData){
+      t.deepEqual(zipEntries(packageData), ["lib/vendor/x.js", "manifest.json", "sub/ok.js"]);
+    })
+    .catch(t.error.bind(t));
+
+  // custom list: keeps .crx and node_modules, still drops keys
+  var custom = newCrx(Object.assign({rootDirectory: root, ignore: ["lib/vendor/**"]}, opts));
+
+  custom.load()
+    .then(() => custom.loadContents())
+    .then(function(packageData){
+      t.deepEqual(zipEntries(packageData), [
+        "a.crx",
+        "manifest.json",
+        "node_modules/foo/index.js",
+        "sub/b.crx",
+        "sub/node_modules/bar/index.js",
+        "sub/ok.js",
+      ]);
+    })
+    .catch(t.error.bind(t));
+};
 
 TESTS.generateUpdateXML = function(t, opts){
   t.plan(3);
