@@ -95,11 +95,15 @@ export function appId(keyOrPath) {
  */
 function pathBytes(path) {
   // Only one branch runs on a given platform; the CI covers both.
-  /* node:coverage ignore next 5 */
+  /* node:coverage disable */
   if (process.platform === "win32") {
-    return Buffer.from(path.replace(/^[a-z]:/, (drive) => drive.toUpperCase()), "utf16le");
+    return Buffer.from(
+      path.replace(/^[a-z]:/, (drive) => drive.toUpperCase()),
+      "utf16le",
+    );
   }
   return Buffer.from(path, "utf8");
+  /* node:coverage enable */
 }
 
 /**

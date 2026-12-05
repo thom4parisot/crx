@@ -101,10 +101,11 @@ export function zip(entries, { mtime = DEFAULT_MTIME } = {}) {
 
   const centralDirectorySize = centralHeaders.reduce((sum, b) => sum + b.length, 0);
   // Reaching this limit takes several GiB of memory: not covered by tests.
-  /* node:coverage ignore next 3 */
+  /* node:coverage disable */
   if (offset + centralDirectorySize > MAX_UINT32) {
     throw new RangeError(`Archive is over 4 GiB: ${ZIP64_ERROR}.`);
   }
+  /* node:coverage enable */
 
   return Buffer.concat([
     ...chunks,
