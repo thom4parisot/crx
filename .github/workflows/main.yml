@@ -11,36 +11,29 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [10.x, 22.x, 26.x]
-        os: [ubuntu-latest]
-        include:
-          - node-version: 26.x
-            os: windows-latest
+        os: [ubuntu-latest, macos-latest, windows-latest]
 
     steps:
-    - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-    - name: Use Node.js ${{ matrix.node-version }}
-      uses: actions/setup-node@v4
-      with:
-        node-version: ${{ matrix.node-version }}
+      - name: Use Node.js 26
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26.x
 
-    # Node 10 bundles OpenSSL 1.1, which cannot read the OpenSSL 3
-    # configuration of recent Ubuntu images: signing fails without this.
-    - name: Ignore system OpenSSL configuration (Node 10)
-      if: matrix.node-version == '10.x'
-      run: echo "OPENSSL_CONF=/dev/null" >> "$GITHUB_ENV"
+      - name: Install and run tests, lint and type checks
+        run: npm install-ci-test
 
-    - name: Install and run tests
-      run: npm install-ci-test
+      - name: Generate types and pack
+        run: npm pack --dry-run
 
-    - name: Run CLI commands
-      shell: bash
-      run: |
-        npm install --global .
+      - name: Run CLI commands
+        shell: bash
+        run: |
+          npm install --global .
 
-        crx keygen ./test --force
-        crx pack ./test/myFirstExtension -p ./test/key.pem -o test.crx
-        crx pack ./test/myFirstExtension --zip-output test.zip
-        crx pack ./test/myFirstExtension -p ./test/key.pem --stdout > stdout.crx
-        test "$(head -c 4 stdout.crx)" = "Cr24"
+          crx keygen ./test --force
+          crx pack ./test/myFirstExtension -p ./test/key.pem -o test.crx
+          crx pack ./test/myFirstExtension --zip-output test.zip
+          crx pack ./test/myFirstExtension -p ./test/key.pem --stdout > stdout.crx
+          test "$(head -c 4 stdout.crx)" = "Cr24"

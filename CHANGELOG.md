@@ -1,6 +1,27 @@
 ## Change Log
 
-### 5.1.0 (2026/12/05)
+### 6.0.0 (unreleased)
+
+ES module, Node ≥ 26, no runtime dependencies. The API and the command line are unchanged: `import ChromeExtension from "crx"` and `require("crx")` both return the `ChromeExtension` class.
+
+**Breaking changes**
+- Requires Node 26 or later. crx 5.x stays available for older versions.
+- `generateAppId()` throws when given bytes that are not a key, instead of hashing them.
+- `generateAppId(path)` follows the current platform, as Chrome does: UTF-16 on Windows (network paths included), UTF-8 elsewhere. A Windows path computed on macOS or Linux no longer gives the Windows ID.
+
+**Changes**
+- Zip archives are built by crx itself (zlib deflate, `fs.glob`), instead of archiver: files are sorted and dated 1980-01-01, so the same extension gives the same package.
+- RSA keys use `node:crypto` instead of node-rsa; `generatePublicKey()` and `generateAppId()` accept a PEM public key.
+- The CRX3 header is encoded without pbf; packages are byte for byte identical to crx 5.x.
+- The command line uses `util.parseArgs` instead of commander; unknown commands and options are reported as errors.
+
+**Maintenance**
+- Tests on `node:test`, with native coverage (100% thresholds).
+- TypeScript definitions generated from JSDoc by `tsc`.
+- oxlint and oxfmt instead of eslint.
+- CI on Node 26: Linux, macOS and Windows.
+
+### 5.1.0 (unreleased)
 
 Maintenance release, no breaking change. Last series supporting Node ≥ 10 and CommonJS: v6 will be ESM-only and require Node ≥ 26.
 
@@ -12,7 +33,7 @@ Maintenance release, no breaking change. Last series supporting Node ≥ 10 and 
 - CLI: `keygen` no longer uses `fs.exists`; file writes are awaited.
 
 **Features**
-- `ignore` option (#131, #133). `*.pem`, `.git` and `node_modules` are always left out.
+- `ignore` option (#131, #133); `node_modules` is now left out by default. `*.pem` and `.git` are always left out.
 - `generatePublicKey('pem')` returns the public key as PEM (#84).
 - `generateAppId()` accepts a PEM private key, and falls back to `privateKey` when `publicKey` is not set (#72).
 - CLI: `--stdout` option.
