@@ -70,24 +70,6 @@ TESTS.load = function(t, opts){
   })
 };
 
-TESTS.pack = function(t, opts){
-  t.plan(1);
-
-  var crx = newCrx(opts);
-  crx.pack().then(function(packageData){
-    t.ok(packageData instanceof Buffer);
-  })
-  .catch(t.error.bind(t));
-};
-
-TESTS.writeFile = function(t, opts){
-  t.plan(1);
-
-  var crx = newCrx(opts);
-
-  t.throws(() => crx.writeFile('/tmp/crx'));
-};
-
 TESTS.loadContents = function(t, opts){
   t.plan(3);
 
@@ -181,30 +163,16 @@ TESTS.ignore = function(t, opts){
 };
 
 TESTS.generateUpdateXML = function(t, opts){
-  t.plan(3);
+  t.plan(2);
 
-  t.throws(() => new ChromeExtension({}).generateUpdateXML(), 'No URL provided for update.xml');
+  t.throws(() => new ChromeExtension({}).generateUpdateXML(), /No URL provided for update.xml/);
 
   var crx = newCrx(opts);
-  var expected = crx.version === 2 ? updateXml2 : updateXml3; 
-
-  crx.pack().then(function(){
-    var xmlBuffer = crx.generateUpdateXML();
-
-    t.equals(xmlBuffer.toString(), expected.toString());
+  crx.load().then(() => {
+    crx.manifest.minimum_chrome_version = '99.99.99-crxtest';
+    t.equals(crx.generateUpdateXML().toString(), updateXmlCustom.toString());
   })
   .catch(t.error.bind(t));
-
-  var crxCustom = newCrx(opts);
-  crxCustom.load().then(() => {
-    crxCustom.manifest.minimum_chrome_version = '99.99.99-crxtest';
-    crxCustom.pack().then(function(){
-      var xmlBuffer = crxCustom.generateUpdateXML();
-
-      t.equals(xmlBuffer.toString(), updateXmlCustom.toString());
-    })
-    .catch(t.error.bind(t));
-  });
 };
 
 TESTS.generatePublicKey = function(t, opts) {
@@ -252,20 +220,7 @@ TESTS.generateAppId = function(t, opts) {
   t.equals(crx.generateAppId('c:\\a'), 'igchicfaapedlfgmepccnpolhajaphik');
 };
 
-TESTS["end to end"] = function (t, opts) {
-  var crx = newCrx(opts);
-
-  crx.load()
-    .then(function(crx) {
-      return crx.pack();
-    })
-    .then(function(crxBuffer) {
-      fs.writeFile('build.crx', crxBuffer, t.error);
-      fs.writeFile('update.xml', crx.generateUpdateXML(), t.error);
-    })
-    .then(t.end);
-};
-
+// Runs first: warnings are emitted once per process
 test("deprecation warnings", function(t){
   var warnings = [];
   var onWarning = w => warnings.push(w.code);
@@ -285,18 +240,27 @@ test("deprecation warnings", function(t){
   });
 });
 
-// Setup list of different configurations to test
-// Each key is the test name prefix.
-// Each value is an options obect to be passed to test implementation.
-const TEST_OPTIONS = {
-  "": undefined, // use defaults
-  v2: {version: 2},
-  v3: {version: 3}
-};
+// Run once: these tests do not depend on the CRX version
+for (const name in TESTS) {
+  test(name, t => TESTS[name](t));
+}
 
-// Run whole list of tests for each of the configurations
-Reflect.ownKeys(TEST_OPTIONS).forEach(key => {
-  for (const name in TESTS) {
-    test(`${key}: ${name}`, t => TESTS[name](t, TEST_OPTIONS[key]));
-  }
+// Run for each CRX version: package format and update.xml
+[
+  {version: 2, updateXml: updateXml2},
+  {version: 3, updateXml: updateXml3}
+].forEach(function(config){
+  test(`v${config.version}: pack`, function(t){
+    t.plan(3);
+
+    var crx = newCrx({version: config.version});
+
+    crx.pack()
+      .then(function(crxBuffer){
+        t.equals(crxBuffer.slice(0, 4).toString(), "Cr24", "magic number");
+        t.equals(crxBuffer[4], config.version, "format version");
+        t.equals(crx.generateUpdateXML().toString(), config.updateXml.toString());
+      })
+      .catch(t.error.bind(t));
+  });
 });

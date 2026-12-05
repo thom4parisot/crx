@@ -36,10 +36,15 @@ function crx(args, cwd) {
   });
 }
 
+/**
+ * One line on stderr, no stack trace, exit code 1.
+ */
 function assertCleanError(t, result, pattern) {
-  t.equal(result.code, 1, "exits with code 1");
-  t.ok(pattern.test(result.stderr), "prints the error message");
-  t.notOk(/\n\s+at /.test(result.stderr), "does not print a stack trace");
+  t.deepEqual(
+    {code: result.code, message: pattern.test(result.stderr), stack: /\n\s+at /.test(result.stderr)},
+    {code: 1, message: true, stack: false},
+    "clean error: " + result.stderr.trim()
+  );
 }
 
 test("cli: keygen", function(t) {
