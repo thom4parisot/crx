@@ -19,7 +19,7 @@ export default async function resolve(pathOrFiles) {
   }
 
   if (Array.isArray(pathOrFiles)) {
-    const manifestFile = pathOrFiles.find((f) => /(^|\/)manifest\.json$/.test(f));
+    const manifestFile = pathOrFiles.find((f) => path.basename(f) === "manifest.json");
 
     if (!manifestFile) {
       throw new Error("Unable to locate a manifest file in your list of files.");
