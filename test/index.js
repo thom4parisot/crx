@@ -25,10 +25,11 @@ function newCrx(opts){
 const TESTS = {};
 
 TESTS.ChromeExtension = function(t, opts){
-  t.plan(2);
+  t.plan(3);
 
   t.throws(() => ChromeExtension({}));
   t.ok(newCrx(opts));
+  t.equal(newCrx({version: "2"}).version, 2, "version given as a string");
 };
 
 

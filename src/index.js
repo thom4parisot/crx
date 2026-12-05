@@ -84,6 +84,9 @@ class ChromeExtension {
     // Setup defaults
     Object.assign(this, DEFAULTS, attrs);
 
+    // accepts "2" or "3" as well (e.g. from a config file or an env variable)
+    this.version = Number(this.version);
+
     if (this.version === 2) {
       deprecate(
         "CRX2 is deprecated: Chrome refuses CRX2 packages since version 73. Use version 3.",
