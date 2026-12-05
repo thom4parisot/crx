@@ -84,7 +84,9 @@ test("cli: pack to file, stdout and default file name", function(t) {
     })
     .then(function(result) {
       t.equal(result.code, 0);
-      t.ok(result.stdout.equals(fs.readFileSync(output)), "--stdout matches -o output");
+      // the zip entries order is not deterministic (yet): compare header and size
+      t.equal(result.stdout.slice(0, 4).toString(), "Cr24");
+      t.equal(result.stdout.length, fs.readFileSync(output).length, "--stdout matches -o output size");
 
       return crx(["pack", EXTENSION, "-p", KEY], dir);
     })

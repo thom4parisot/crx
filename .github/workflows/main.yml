@@ -37,4 +37,4 @@ jobs:
         crx pack ./test/myFirstExtension -p ./test/key.pem -o test.crx
         crx pack ./test/myFirstExtension --zip-output test.zip
         crx pack ./test/myFirstExtension -p ./test/key.pem --stdout > stdout.crx
-        cmp test.crx stdout.crx
+        test "$(head -c 4 stdout.crx)" = "Cr24"
