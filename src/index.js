@@ -1,4 +1,4 @@
-import { glob, readFile } from "node:fs/promises";
+import fs from "node:fs/promises";
 import path from "node:path";
 import crx2 from "./crx2.js";
 import crx3 from "./crx3.js";
@@ -19,6 +19,24 @@ import { zip } from "./zip.js";
  */
 
 /**
+ * Entry given by `glob()` with `withFileTypes: true`, like `fs.Dirent`.
+ *
+ * @typedef {object} FileEntry
+ * @property {string} name
+ * @property {string} parentPath
+ * @property {() => boolean} isFile
+ */
+
+/**
+ * File system the extension is read from, shaped like `node:fs/promises`
+ * (e.g. `memfs.fs.promises`). Only `readFile()` and `glob()` are used.
+ *
+ * @typedef {object} FileSystem
+ * @property {(path: string) => Promise<Uint8Array>} readFile
+ * @property {(pattern: string, options: { cwd: string, withFileTypes: true, exclude: (entry: FileEntry) => boolean }) => AsyncIterable<FileEntry>} glob
+ */
+
+/**
  * @typedef {object} Options
  * @property {string | null} [appId]
  * @property {string | string[]} [rootDirectory] Extension directory, or list
@@ -36,6 +54,8 @@ import { zip } from "./zip.js";
  *   `ChromeExtension.CRX_V3` (default) or `ChromeExtension.CRX_V2`. Also
  *   accepted as a number or a string.
  * @property {number} [maxBuffer] Deprecated, has no effect.
+ * @property {FileSystem} [fs] File system to read the extension from, shaped like
+ *   `node:fs/promises` (the default).
  */
 
 const DEFAULTS = {
@@ -47,6 +67,7 @@ const DEFAULTS = {
   path: null,
   src: "**",
   ignore: ["*.crx"],
+  fs,
 };
 
 /**
@@ -87,22 +108,23 @@ function toIgnorePatterns(pattern) {
  * Lists the files to pack, sorted, as paths relative to `cwd` with `/`
  * separators. Hidden files are left out.
  *
+ * @param {FileSystem} fileSystem
  * @param {string} cwd
  * @param {string} src Glob pattern; without a slash, it matches at any depth.
  * @param {string[]} ignore
  * @returns {Promise<string[]>}
  */
-async function listFiles(cwd, src, ignore) {
+async function listFiles(fileSystem, cwd, src, ignore) {
   const pattern = src.includes("/") ? src : `**/${src}`;
   const ignorePatterns = ALWAYS_IGNORED.concat(ignore).flatMap(toIgnorePatterns);
 
-  /** @param {import("node:fs").Dirent} entry */
+  /** @param {FileEntry} entry */
   const relative = (entry) =>
     path.relative(cwd, path.join(entry.parentPath, entry.name)).split(path.sep).join("/");
 
   /** @type {string[]} */
   const files = [];
-  const entries = glob(pattern, {
+  const entries = fileSystem.glob(pattern, {
     cwd,
     withFileTypes: true,
     exclude: (entry) => ignorePatterns.some((p) => path.posix.matchesGlob(relative(entry), p)),
@@ -154,6 +176,8 @@ class ChromeExtension {
     this.version = /** @type {CrxVersion} */ (ChromeExtension.CRX_V3);
     /** @type {number | undefined} */
     this.maxBuffer = undefined;
+    /** @type {FileSystem} */
+    this.fs = DEFAULTS.fs;
     /** @type {Manifest} */
     this.manifest = /** @type {Manifest} */ ({});
 
@@ -215,11 +239,18 @@ class ChromeExtension {
    * @returns {Promise<this>}
    */
   async load(pathOrFiles) {
+    for (const method of /** @type {const} */ (["readFile", "glob"])) {
+      if (typeof this.fs?.[method] !== "function") {
+        throw new TypeError(`The fs option has no ${method}() function.`);
+      }
+    }
+
     const metadata = await resolve(pathOrFiles || this.rootDirectory);
 
     this.path = metadata.path;
     this.src = metadata.src;
-    this.manifest = JSON.parse(await readFile(path.join(metadata.path, "manifest.json"), "utf8"));
+    const manifest = await this.fs.readFile(path.join(metadata.path, "manifest.json"));
+    this.manifest = JSON.parse(new TextDecoder().decode(manifest));
     this.loaded = true;
 
     return this;
@@ -276,9 +307,12 @@ class ChromeExtension {
     }
 
     const cwd = /** @type {string} */ (this.path);
-    const files = await listFiles(cwd, this.src, this.ignore);
+    const files = await listFiles(this.fs, cwd, this.src, this.ignore);
     const entries = await Promise.all(
-      files.map(async (file) => ({ path: file, content: await readFile(path.join(cwd, file)) })),
+      files.map(async (file) => ({
+        path: file,
+        content: await this.fs.readFile(path.join(cwd, file)),
+      })),
     );
 
     return zip(entries);

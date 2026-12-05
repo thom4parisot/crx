@@ -31,27 +31,20 @@ $ npm install crx
 Asynchronous functions returns a native ECMAScript Promise.
 
 ```js
-import fs from "node:fs";
+import fs from "node:fs/promises";
 import path from "node:path";
 import ChromeExtension from "crx";
 
 const crx = new ChromeExtension({
   codebase: "http://localhost:8000/myExtension.crx",
-  privateKey: fs.readFileSync("./key.pem"),
+  privateKey: await fs.readFile("./key.pem"),
 });
 
-crx
-  .load(path.resolve(import.meta.dirname, "./myExtension"))
-  .then((crx) => crx.pack())
-  .then((crxBuffer) => {
-    const updateXML = crx.generateUpdateXML();
+await crx.load(path.resolve(import.meta.dirname, "./myExtension"));
+const crxBuffer = await crx.pack();
 
-    fs.writeFileSync("../update.xml", updateXML);
-    fs.writeFileSync("../myExtension.crx", crxBuffer);
-  })
-  .catch((err) => {
-    console.error(err);
-  });
+await fs.writeFile("../update.xml", crx.generateUpdateXML());
+await fs.writeFile("../myExtension.crx", crxBuffer);
 ```
 
 ### import ChromeExtension from "crx"
@@ -63,7 +56,7 @@ This module exports the `ChromeExtension` class as its default export, and `requ
 ```js
 const crx = new ChromeExtension({
   // PEM encoded private key, used to sign the package
-  privateKey: fs.readFileSync("./key.pem"),
+  privateKey: await fs.readFile("./key.pem"),
 
   // URL where the .crx file will be downloaded from by Chrome,
   // written in update.xml by `crx.generateUpdateXML()`.
@@ -79,6 +72,10 @@ const crx = new ChromeExtension({
   // CRX format version: ChromeExtension.CRX_V3 (default) or ChromeExtension.CRX_V2.
   // CRX2 is deprecated: Chrome refuses CRX2 packages since version 73.
   version: ChromeExtension.CRX_V3,
+
+  // File system the extension is read from, shaped like `node:fs/promises` (the default).
+  // Only `readFile()` and `glob()` are used, e.g. an in-memory `memfs.fs.promises`.
+  fs,
 });
 ```
 
@@ -110,9 +107,7 @@ Packs the Chrome Extension and resolves the promise with a Buffer containing the
 crx
   .load("/path/to/extension")
   .then((crx) => crx.pack())
-  .then((crxBuffer) => {
-    fs.writeFileSync("/tmp/foobar.crx", crxBuffer);
-  });
+  .then((crxBuffer) => fs.writeFile("/tmp/foobar.crx", crxBuffer));
 ```
 
 ### crx.generateUpdateXML()
@@ -127,7 +122,7 @@ crx.load('/path/to/extension')
   .then(crxBuffer => {
     // ...
     const xmlBuffer = crx.generateUpdateXML();
-    fs.writeFileSync('/foo/bar/update.xml', xmlBuffer);
+    return fs.writeFile('/foo/bar/update.xml', xmlBuffer);
   });
 ```
 
@@ -155,8 +150,8 @@ A path is hashed as Chrome does on the current platform: in UTF-16 with an upper
 
 ```js
 new ChromeExtension().generateAppId("/path/to/ext"); // epgkjnfaepceeghkjflpimappmlalchn
-new ChromeExtension().generateAppId(fs.readFileSync("./key.pem"));
-new ChromeExtension({ privateKey: fs.readFileSync("./key.pem") }).generateAppId();
+new ChromeExtension().generateAppId(await fs.readFile("./key.pem"));
+new ChromeExtension({ privateKey: await fs.readFile("./key.pem") }).generateAppId();
 ```
 
 ## CLI API

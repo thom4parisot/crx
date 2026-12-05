@@ -15,6 +15,7 @@ ES module, Node ≥ 26, no runtime dependencies, hence no vulnerable transitive 
 **Changes**
 
 - `ChromeExtension.CRX_V2` and `ChromeExtension.CRX_V3` static constants for the `version` option; `CRX_V3` is the default. Numbers and strings are still accepted.
+- `fs` option: the extension can be read from another file system shaped like `node:fs/promises`, such as an in-memory `memfs` (#92).
 - Zip archives are built by crx itself (zlib deflate, `fs.glob`), instead of archiver: files are sorted and dated 1980-01-01, so the same extension gives the same package (#121).
 - Faster packing: a 50 MB extension is packed in 0.6 s instead of 0.95 s with crx 5.1 (#149).
 - RSA keys use `node:crypto` instead of node-rsa (#85); `generatePublicKey()` and `generateAppId()` accept a PEM public key (#84).

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { basename, dirname, join, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import ChromeExtension from "../src/index.js";
 import crx2 from "../src/crx2.js";
@@ -129,6 +129,64 @@ describe("loadContents()", () => {
   it("is reproducible", async () => {
     const crx = await newCrx().load();
     assert.deepEqual(await crx.loadContents(), await crx.loadContents());
+  });
+});
+
+/**
+ * In-memory file system, shaped like `node:fs/promises` (readFile and glob only).
+ *
+ * @param {Record<string, string>} files Contents by absolute path.
+ * @returns {import("../src/index.js").FileSystem}
+ */
+function memoryFs(files) {
+  const contents = new Map(
+    Object.entries(files).map(([file, content]) => [resolve(file), Buffer.from(content)]),
+  );
+  return {
+    async readFile(file) {
+      const content = contents.get(resolve(file));
+      if (!content) {
+        throw Object.assign(new Error(`ENOENT: ${file}`), { code: "ENOENT" });
+      }
+      return content;
+    },
+    async *glob(pattern, { cwd, exclude }) {
+      for (const file of contents.keys()) {
+        const entry = { name: basename(file), parentPath: dirname(file), isFile: () => true };
+        const rel = relative(cwd, file).split(sep).join("/");
+        if (!rel.startsWith("..") && posix.matchesGlob(rel, pattern) && !exclude(entry)) {
+          yield entry;
+        }
+      }
+    },
+  };
+}
+
+describe("fs option", () => {
+  const root = resolve("/virtual/extension");
+  const fs = memoryFs({
+    [join(root, "manifest.json")]: JSON.stringify({ version: "1.2.3" }),
+    [join(root, "js", "background.js")]: "console.log('memory');",
+    [join(root, "key.pem")]: "secret",
+    [join(root, "..", "elsewhere.js")]: "out of the extension",
+  });
+
+  it("reads the extension from the given file system", async () => {
+    const crx = await newCrx({ rootDirectory: root, fs }).load();
+    assert.equal(crx.manifest.version, "1.2.3");
+    assert.deepEqual(zipEntries(await crx.loadContents()), ["js/background.js", "manifest.json"]);
+  });
+
+  it("packs from the given file system", async () => {
+    const crxBuffer = await newCrx({ rootDirectory: root, fs }).pack();
+    assert.equal(crxBuffer.subarray(0, 4).toString(), "Cr24");
+  });
+
+  it("rejects a file system without readFile() or glob()", async () => {
+    const { readFile, glob } = fs;
+    await assert.rejects(newCrx({ fs: /** @type {any} */ ({ glob }) }).load(), /readFile\(\)/);
+    await assert.rejects(newCrx({ fs: /** @type {any} */ ({ readFile }) }).load(), /glob\(\)/);
+    await assert.rejects(newCrx({ fs: /** @type {any} */ (undefined) }).load(), /readFile\(\)/);
   });
 });
 
