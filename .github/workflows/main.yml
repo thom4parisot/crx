@@ -1,0 +1,34 @@
+name: Node.js Unit Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # crx 4.x supports Node.js >= 10
+        node-version: [10.x, 12.x, 14.x, 16.x, 18.x, 20.x, 22.x]
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Use Node.js ${{ matrix.node-version }}
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ matrix.node-version }}
+
+    - name: Install and run tests
+      run: npm install-ci-test
+
+    - name: Run CLI commands
+      run: |
+        npm install --global .
+
+        crx keygen ./test --force
+        crx pack ./test/myFirstExtension -p ./test/key.pem -o test.crx
+        crx pack ./test/myFirstExtension --zip-output test.zip
