@@ -22,6 +22,12 @@ jobs:
       with:
         node-version: ${{ matrix.node-version }}
 
+    # Node 10 and 12 bundle OpenSSL 1.1, which cannot read the OpenSSL 3
+    # configuration of recent Ubuntu images: signing fails without this.
+    - name: Ignore system OpenSSL configuration (Node 10 and 12)
+      if: matrix.node-version == '10.x' || matrix.node-version == '12.x'
+      run: echo "OPENSSL_CONF=/dev/null" >> "$GITHUB_ENV"
+
     - name: Install and run tests
       run: npm install-ci-test
 
