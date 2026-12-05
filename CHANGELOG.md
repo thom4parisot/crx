@@ -1,5 +1,15 @@
 ## Change Log
 
+### 4.0.2
+
+Last maintenance release of the 4.x line. **crx 4.x is no longer maintained: upgrade to crx@6** (ESM, Node.js >= 26).
+
+- Emit a `DeprecationWarning` (code `CRX_V4_EOL`) once when crx is loaded. Silence it with `node --no-deprecation`.
+- Update dependencies without changing the Node.js requirement (>= 10): `archiver` ^4.0.2, `commander` ^2.20.3, `node-rsa` ^1.1.1.
+  This removes `lodash` (via `async` 2) from the dependency tree.
+- Known, not fixed: `npm audit` still reports moderate advisories for `glob` <= 14.0.5 (GHSA-c6wh-w8c3-cv3g), pulled in by `archiver`.
+  crx only uses relative, built-in ignore patterns, so it is not affected. Fixing it requires archiver 8 (Node.js >= 18): upgrade to crx@6 instead.
+
 ### 4.0.1 (2019/02/03 16:16 +00:00)
 - [#96](https://github.com/oncletom/crx/pull/96) Remove deprecated crx.writeFile() (@oncletom)
 

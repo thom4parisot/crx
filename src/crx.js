@@ -7,6 +7,12 @@ var RSA = require("node-rsa");
 var archiver = require("archiver");
 var resolve = require("./resolver.js");
 
+// Emitted once per process (module cache), silenced by --no-deprecation.
+process.emitWarning(
+  "crx 4.x is no longer maintained. Upgrade to crx@6 (ESM, Node.js >= 26): https://github.com/thom4parisot/crx#readme",
+  { type: "DeprecationWarning", code: "CRX_V4_EOL" }
+);
+
 const DEFAULTS = {
   appId: null,
   rootDirectory: "",

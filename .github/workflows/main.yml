@@ -1,0 +1,40 @@
+name: Node.js Unit Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # crx 4.x supports Node.js >= 10
+        node-version: [10.x, 12.x, 14.x, 16.x, 18.x, 20.x, 22.x]
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Use Node.js ${{ matrix.node-version }}
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ matrix.node-version }}
+
+    # Node 10 and 12 bundle OpenSSL 1.1, which cannot read the OpenSSL 3
+    # configuration of recent Ubuntu images: signing fails without this.
+    - name: Ignore system OpenSSL configuration (Node 10 and 12)
+      if: matrix.node-version == '10.x' || matrix.node-version == '12.x'
+      run: echo "OPENSSL_CONF=/dev/null" >> "$GITHUB_ENV"
+
+    - name: Install and run tests
+      run: npm install-ci-test
+
+    - name: Run CLI commands
+      run: |
+        npm install --global .
+
+        crx keygen ./test --force
+        crx pack ./test/myFirstExtension -p ./test/key.pem -o test.crx
+        crx pack ./test/myFirstExtension --zip-output test.zip
