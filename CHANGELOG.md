@@ -1,6 +1,6 @@
 ## Change Log
 
-### 6.0.0 (unreleased)
+### 6.0.0 (2026/12/05)
 
 ES module, Node ≥ 26, no runtime dependencies, hence no vulnerable transitive dependency (#89, #111). The API is unchanged: `import ChromeExtension from "crx"` and `require("crx")` both return the `ChromeExtension` class.
 
