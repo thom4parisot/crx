@@ -1,7 +1,7 @@
-import { describe, it } from "node:test";
+import { before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,9 +11,9 @@ import crx3 from "../src/crx3.js";
 import { tmpDir, zipEntries } from "./helpers.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const privateKey = readFileSync(join(here, "key.pem"));
+const privateKey = await readFile(join(here, "key.pem"));
 const expectation = (/** @type {string} */ name) =>
-  readFileSync(join(here, "expectations", name), "utf8");
+  readFile(join(here, "expectations", name), "utf8");
 const ID = "eoilidhiokfphdhpmhoaengdkehanjif";
 
 /**
@@ -88,11 +88,11 @@ describe("load()", () => {
   });
 
   it("loads a list of files in sub-directories", async () => {
-    const root = tmpDir("crx-list-");
-    mkdirSync(join(root, "sub"));
-    writeFileSync(join(root, "manifest.json"), JSON.stringify({ version: "1.0" }));
-    writeFileSync(join(root, "sub", "a.js"), "a");
-    writeFileSync(join(root, "sub", "b.js"), "b");
+    const root = await tmpDir("crx-list-");
+    await mkdir(join(root, "sub"));
+    await writeFile(join(root, "manifest.json"), JSON.stringify({ version: "1.0" }));
+    await writeFile(join(root, "sub", "a.js"), "a");
+    await writeFile(join(root, "sub", "b.js"), "b");
 
     const crx = await newCrx().load([join(root, "manifest.json"), join(root, "sub", "a.js")]);
     assert.deepEqual(zipEntries(await crx.loadContents()), ["manifest.json", "sub/a.js"]);
@@ -134,24 +134,32 @@ describe("loadContents()", () => {
 
 describe("ignore option", () => {
   // Nested files that must be left out by default.
-  const root = tmpDir("crx-ignore-");
-  for (const file of [
-    "manifest.json",
-    "a.crx",
-    "key.pem",
-    ".hidden",
-    "sub/ok.js",
-    "sub/key.pem",
-    "sub/b.crx",
-    "sub/.git/HEAD",
-    "node_modules/foo/index.js",
-    "sub/node_modules/bar/index.js",
-    "lib/vendor/x.js",
-  ]) {
-    const filePath = join(root, file);
-    mkdirSync(dirname(filePath), { recursive: true });
-    writeFileSync(filePath, file === "manifest.json" ? JSON.stringify({ version: "1.0" }) : "x");
-  }
+  /** @type {string} */
+  let root;
+
+  before(async () => {
+    root = await tmpDir("crx-ignore-");
+    for (const file of [
+      "manifest.json",
+      "a.crx",
+      "key.pem",
+      ".hidden",
+      "sub/ok.js",
+      "sub/key.pem",
+      "sub/b.crx",
+      "sub/.git/HEAD",
+      "node_modules/foo/index.js",
+      "sub/node_modules/bar/index.js",
+      "lib/vendor/x.js",
+    ]) {
+      const filePath = join(root, file);
+      await mkdir(dirname(filePath), { recursive: true });
+      await writeFile(
+        filePath,
+        file === "manifest.json" ? JSON.stringify({ version: "1.0" }) : "x",
+      );
+    }
+  });
 
   it("leaves out keys, .git, node_modules and .crx by default", async () => {
     const crx = await newCrx({ rootDirectory: root }).load();
@@ -181,7 +189,7 @@ describe("generateUpdateXML()", () => {
   it("uses minimum_chrome_version", async () => {
     const crx = await newCrx().load();
     crx.manifest.minimum_chrome_version = "99.99.99-crxtest";
-    assert.equal(crx.generateUpdateXML().toString(), expectation("updateProdVersionMin.xml"));
+    assert.equal(crx.generateUpdateXML().toString(), await expectation("updateProdVersionMin.xml"));
   });
 
   it("uses appId when set", async () => {
@@ -200,7 +208,10 @@ describe("generatePublicKey()", () => {
 
   it("resolves to DER by default, or PEM", async () => {
     assert.equal((await newCrx().generatePublicKey()).length, 162);
-    assert.equal(await newCrx().generatePublicKey("pem"), expectation("public-key.pem").trim());
+    assert.equal(
+      await newCrx().generatePublicKey("pem"),
+      (await expectation("public-key.pem")).trim(),
+    );
   });
 });
 
@@ -232,9 +243,9 @@ describe("generateAppId()", () => {
 });
 
 // Packages of crx 5.x for the same input: the formats did not change.
-describe("package formats, byte for byte against crx 5.x", () => {
+describe("package formats, byte for byte against crx 5.x", async () => {
   const publicKey = Buffer.from(
-    expectation("public-key.pem").replace(/-----[^-]+-----|\s/g, ""),
+    (await expectation("public-key.pem")).replace(/-----[^-]+-----|\s/g, ""),
     "base64",
   );
   const contents = Buffer.from("PK fixed contents for regression tests\n".repeat(10));
@@ -260,7 +271,10 @@ for (const version of /** @type {const} */ ([2, 3])) {
       const crxBuffer = await crx.pack();
       assert.equal(crxBuffer.subarray(0, 4).toString(), "Cr24", "magic number");
       assert.equal(crxBuffer[4], version, "format version");
-      assert.equal(crx.generateUpdateXML().toString(), expectation(`updateCRX${version}.xml`));
+      assert.equal(
+        crx.generateUpdateXML().toString(),
+        await expectation(`updateCRX${version}.xml`),
+      );
     });
 
     it("packs a given zip", async () => {

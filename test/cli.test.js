@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { access, copyFile, mkdir, readFile, readdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpDir, zipEntries } from "./helpers.js";
@@ -25,12 +25,13 @@ const KEY = join(here, "key.pem");
  * @param {string} [cwd]
  * @returns {Promise<Result>}
  */
-function crx(args, cwd) {
+async function crx(args, cwd) {
+  cwd ??= await tmpDir("crx-cli-");
   return new Promise((resolve) => {
     execFile(
       process.execPath,
       [CLI, ...args],
-      { cwd: cwd || tmpDir("crx-cli-"), encoding: "buffer" },
+      { cwd, encoding: "buffer" },
       (err, stdout, stderr) => {
         resolve({
           code: err ? Number(err.code) : 0,
@@ -62,7 +63,7 @@ function assertCleanError(result, pattern) {
 
 describe("cli", () => {
   it("prints the version and the help", async () => {
-    const pkg = JSON.parse(readFileSync(join(here, "..", "package.json"), "utf8"));
+    const pkg = JSON.parse(await readFile(join(here, "..", "package.json"), "utf8"));
     for (const flag of ["-V", "--version"]) {
       assert.equal((await crx([flag])).stdout.toString(), `${pkg.version}\n`);
     }
@@ -77,66 +78,69 @@ describe("cli", () => {
   });
 
   it("keygen", async () => {
-    const dir = tmpDir("crx-cli-");
+    const dir = await tmpDir("crx-cli-");
     const keyPath = join(dir, "key.pem");
 
     let result = await crx(["keygen", dir]);
     assert.equal(result.code, 0);
-    assert.match(readFileSync(keyPath, "utf8"), /BEGIN PRIVATE KEY/, "pkcs8 key");
+    assert.match(await readFile(keyPath, "utf8"), /BEGIN PRIVATE KEY/, "pkcs8 key");
 
     assertCleanError(await crx(["keygen", dir]), /^crx: key\.pem already exists/);
 
     result = await crx(["keygen", dir, "--force", "--crx-version", "2"]);
     assert.equal(result.code, 0);
-    assert.match(readFileSync(keyPath, "utf8"), /BEGIN RSA PRIVATE KEY/, "pkcs1 key");
+    assert.match(await readFile(keyPath, "utf8"), /BEGIN RSA PRIVATE KEY/, "pkcs1 key");
 
     // Without directory: uses the current working directory.
     assertCleanError(await crx(["keygen"], dir), /^crx: key\.pem already exists/);
   });
 
   it("packs to a file, stdout and the default file name", async () => {
-    const dir = tmpDir("crx-cli-");
+    const dir = await tmpDir("crx-cli-");
     const output = join(dir, "out.crx");
 
     let result = await crx(["pack", EXTENSION, "-p", KEY, "-o", output]);
     assert.equal(result.code, 0);
-    assert.equal(readFileSync(output).subarray(0, 4).toString(), "Cr24");
+    assert.equal((await readFile(output)).subarray(0, 4).toString(), "Cr24");
 
     result = await crx(["pack", EXTENSION, "-p", KEY, "--stdout"]);
     assert.equal(result.code, 0);
-    assert.deepEqual(result.stdout, readFileSync(output), "--stdout matches the -o output");
+    assert.deepEqual(result.stdout, await readFile(output), "--stdout matches the -o output");
 
     result = await crx(["pack", EXTENSION, "-p", KEY], dir);
     assert.equal(result.code, 0);
     assert.equal(result.stdout.length, 0, "nothing written on stdout");
-    assert.ok(existsSync(join(dir, `${basename(dir)}.crx`)), "<cwd name>.crx is created");
+    await assert.doesNotReject(
+      access(join(dir, `${basename(dir)}.crx`)),
+      "<cwd name>.crx is created",
+    );
   });
 
   it("packs without directory nor key", async () => {
-    const dir = tmpDir("crx-cli-");
+    const dir = await tmpDir("crx-cli-");
     const ext = join(dir, "ext");
 
-    mkdirSync(ext);
-    for (const file of readdirSync(EXTENSION).filter((f) => f !== "key.pem")) {
-      copyFileSync(join(EXTENSION, file), join(ext, file));
+    await mkdir(ext);
+    for (const file of (await readdir(EXTENSION)).filter((f) => f !== "key.pem")) {
+      await copyFile(join(EXTENSION, file), join(ext, file));
     }
 
     const result = await crx(["pack", "-o", join(dir, "out.crx"), "-c", "2"], ext);
     assert.equal(result.code, 0);
     assert.match(result.stderr, /Created new private key/);
-    assert.match(readFileSync(join(dir, "key.pem"), "utf8"), /BEGIN RSA PRIVATE KEY/);
-    assert.equal(readFileSync(join(dir, "out.crx"))[4], 2, "CRX2 package");
+    assert.match(await readFile(join(dir, "key.pem"), "utf8"), /BEGIN RSA PRIVATE KEY/);
+    assert.equal((await readFile(join(dir, "out.crx")))[4], 2, "CRX2 package");
   });
 
   it("packs with --zip-output", async () => {
-    const output = join(tmpDir("crx-cli-"), "out.zip");
+    const output = join(await tmpDir("crx-cli-"), "out.zip");
     const result = await crx(["pack", EXTENSION, "-p", KEY, "--zip-output", output]);
     assert.equal(result.code, 0);
-    assert.deepEqual(zipEntries(readFileSync(output)), ["icon.png", "manifest.json"]);
+    assert.deepEqual(zipEntries(await readFile(output)), ["icon.png", "manifest.json"]);
   });
 
   it("accepts the deprecated --max-buffer option", async () => {
-    const output = join(tmpDir("crx-cli-"), "out.crx");
+    const output = join(await tmpDir("crx-cli-"), "out.crx");
     const result = await crx(["pack", EXTENSION, "-p", KEY, "-b", "1000", "-o", output]);
     assert.equal(result.code, 0);
     assert.match(result.stderr, /CRX_DEP_MAXBUFFER/);

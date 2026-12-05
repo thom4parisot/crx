@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32, inflateRawSync } from "node:zlib";
@@ -87,8 +87,8 @@ export function zipEntries(buf) {
  * Creates a temporary directory.
  *
  * @param {string} [prefix]
- * @returns {string}
+ * @returns {Promise<string>}
  */
 export function tmpDir(prefix = "crx-") {
-  return mkdtempSync(join(tmpdir(), prefix));
+  return mkdtemp(join(tmpdir(), prefix));
 }

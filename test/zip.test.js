@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { rmSync, writeFileSync } from "node:fs";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { zip } from "../src/zip.js";
 import { readZip, tmpDir } from "./helpers.js";
@@ -11,13 +11,13 @@ import { readZip, tmpDir } from "./helpers.js";
  * Runs `unzip -t` on the archive, when the command exists.
  *
  * @param {Buffer} buf
- * @returns {string | null} unzip output, or null when unzip is missing
+ * @returns {Promise<string | null>} unzip output, or null when unzip is missing
  */
-function unzipTest(buf) {
-  const dir = tmpDir("crx-zip-");
+async function unzipTest(buf) {
+  const dir = await tmpDir("crx-zip-");
   try {
     const file = join(dir, "test.zip");
-    writeFileSync(file, buf);
+    await writeFile(file, buf);
     return execFileSync("unzip", ["-t", file], { encoding: "utf8" });
   } catch (error) {
     if (/** @type {NodeJS.ErrnoException} */ (error).code === "ENOENT") {
@@ -25,7 +25,7 @@ function unzipTest(buf) {
     }
     throw error;
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true });
   }
 }
 
@@ -48,8 +48,8 @@ describe("zip()", () => {
     );
   });
 
-  it("passes unzip -t when unzip is available", (t) => {
-    const output = unzipTest(zip(sample));
+  it("passes unzip -t when unzip is available", async (t) => {
+    const output = await unzipTest(zip(sample));
     if (output === null) {
       t.skip("unzip is missing");
       return;

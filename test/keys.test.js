@@ -1,15 +1,14 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createPrivateKey, createPublicKey, createSign, createVerify } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { appId, generatePrivateKey, publicKey } from "../src/keys.js";
 
 // test/key.pem is a PKCS#1 key. Its public key and ID come from crx 5.x
 // (node-rsa `pkcs8-public-pem` and `generateAppId`).
-const keyPem = readFileSync(new URL("key.pem", import.meta.url));
-const publicKeyPem = readFileSync(
-  new URL("expectations/public-key.pem", import.meta.url),
-  "utf8",
+const keyPem = await readFile(new URL("key.pem", import.meta.url));
+const publicKeyPem = (
+  await readFile(new URL("expectations/public-key.pem", import.meta.url), "utf8")
 ).trim();
 const publicKeyDer = Buffer.from(publicKeyPem.replace(/-----[^-]+-----|\s/g, ""), "base64");
 const ID = "eoilidhiokfphdhpmhoaengdkehanjif";
