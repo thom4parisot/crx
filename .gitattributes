@@ -1,0 +1,4 @@
+# Fins de ligne LF partout, y compris sous Windows,
+# pour que les comparaisons de fichiers attendus (XML) soient stables.
+* text=auto eol=lf
+*.png binary
