@@ -144,7 +144,7 @@ TESTS.ignore = function(t, opts){
     })
     .catch(t.error.bind(t));
 
-  // custom list: keeps .crx and node_modules, still drops keys
+  // custom list: keeps .crx, still drops keys and node_modules
   var custom = newCrx(Object.assign({rootDirectory: root, ignore: ["lib/vendor/**"]}, opts));
 
   custom.load()
@@ -153,9 +153,7 @@ TESTS.ignore = function(t, opts){
       t.deepEqual(zipEntries(packageData), [
         "a.crx",
         "manifest.json",
-        "node_modules/foo/index.js",
         "sub/b.crx",
-        "sub/node_modules/bar/index.js",
         "sub/ok.js",
       ]);
     })

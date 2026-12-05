@@ -61,11 +61,11 @@ const crx = new ChromeExtension({
   // Only needed if you host the extension yourself, with `update_url` in the manifest.
   codebase: 'https://example.com/myExtension.crx',
 
-  // Files left out of the package, defaults to ['*.crx', 'node_modules'].
+  // Files left out of the package, defaults to ['*.crx'].
   // A pattern without "/" matches a file or directory name at any depth;
   // other patterns are relative to the extension root (e.g. 'src/tests/**').
-  // `*.pem` and `.git` files are always left out.
-  ignore: ['*.crx', 'node_modules'],
+  // `*.pem`, `.git` and `node_modules` are always left out.
+  ignore: ['*.crx'],
 
   // CRX format version, defaults to 3.
   // CRX2 is deprecated: Chrome refuses CRX2 packages since version 73.

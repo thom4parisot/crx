@@ -12,7 +12,7 @@ Maintenance release, no breaking change. Last series supporting Node ≥ 10 and 
 - CLI: `keygen` no longer uses `fs.exists`; file writes are awaited.
 
 **Features**
-- `ignore` option (#131, #133); `node_modules` is now left out by default. `*.pem` and `.git` are always left out.
+- `ignore` option (#131, #133). `*.pem`, `.git` and `node_modules` are always left out.
 - `generatePublicKey('pem')` returns the public key as PEM (#84).
 - `generateAppId()` accepts a PEM private key, and falls back to `privateKey` when `publicKey` is not set (#72).
 - CLI: `--stdout` option.

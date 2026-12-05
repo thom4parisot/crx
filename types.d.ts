@@ -67,9 +67,9 @@ declare namespace ChromeExtension {
     path?: string | null;
     src?: string;
     /**
-     * Patterns of files to leave out, defaults to `["*.crx", "node_modules"]`.
+     * Patterns of files to leave out, defaults to `["*.crx"]`.
      * A pattern without "/" matches at any depth.
-     * `*.pem` and `.git` are always left out.
+     * `*.pem`, `.git` and `node_modules` are always left out.
      */
     ignore?: string[];
     version?: CrxVersion;

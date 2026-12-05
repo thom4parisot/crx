@@ -17,7 +17,7 @@ const DEFAULTS = {
   codebase: null,
   path: null,
   src: "**",
-  ignore: ["*.crx", "node_modules"],
+  ignore: ["*.crx"],
   version: 3,
 };
 
@@ -40,7 +40,7 @@ function deprecate (message, code) {
  * Files that are never packed, whatever the `ignore` option says.
  * Private keys must not leak into a published extension.
  */
-const ALWAYS_IGNORED = ["*.pem", ".git"];
+const ALWAYS_IGNORED = ["*.pem", ".git", "node_modules"];
 
 /**
  * A pattern without a slash matches a file or a directory name
