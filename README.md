@@ -192,7 +192,8 @@ Given the following directory structure:
 run this:
 
 ```bash
-$ crx pack myFirstExtension
+$ cd myFirstExtension
+$ crx pack
 ```
 
 to generate this:
@@ -200,21 +201,23 @@ to generate this:
 ```bash
 ├─┬ myFirstExtension
 │ ├── manifest.json
-│ └── icon.png
-├── key.pem
-└── <current directory name>.crx
+│ ├── icon.png
+│ └── myFirstExtension.crx
+└── key.pem
 ```
 
 You can also name the output file like this:
 
 ```bash
-$ crx pack myFirstExtension -o myFirstExtension.crx
+$ cd myFirstExtension
+$ crx pack -o myFirstExtension.crx
 ```
 
-or write it to stdout and redirect it:
+to get the same results, or also pipe to the file manually like this.
 
 ```bash
-$ crx pack myFirstExtension --stdout > myFirstExtension.crx
+$ cd myFirstExtension
+$ crx pack --stdout > ../myFirstExtension.crx
 ```
 
 As you can see a key is generated for you at `key.pem` (next to the extension directory) if none exists. You can also specify an external key. So if you have this:
