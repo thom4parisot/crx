@@ -4,10 +4,11 @@
     "checkJs": true,
     "noEmit": true,
     "strict": true,
-    "target": "es2023",
+    "target": "es2024",
     "module": "nodenext",
     "moduleResolution": "nodenext",
     "types": ["node"]
   },
-  "include": ["*.js"]
+  "include": ["src", "test"],
+  "exclude": ["test/myFirstExtension"]
 }

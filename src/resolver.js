@@ -1,56 +1,39 @@
-"use strict";
+import path from "node:path";
 
-var path = require("path");
+/**
+ * @typedef {object} ResolvedPath
+ * @property {string} path Absolute path of the extension root directory.
+ * @property {string} src Glob pattern of the files to pack, relative to `path`.
+ */
 
-module.exports = function resolve(pathOrFiles) {
-  return new Promise(function(resolve, reject) {
-    // legacy and original mode
-    if (typeof pathOrFiles === "string") {
-      return resolve({
-        path: path.resolve(pathOrFiles),
-        src: "**"
-      });
+/**
+ * Resolves the extension root directory and the files to pack, from a
+ * directory or a list of files (which must include `manifest.json`).
+ *
+ * @param {unknown} pathOrFiles
+ * @returns {Promise<ResolvedPath>}
+ */
+export default async function resolve(pathOrFiles) {
+  if (typeof pathOrFiles === "string") {
+    return { path: path.resolve(pathOrFiles), src: "**" };
+  }
+
+  if (Array.isArray(pathOrFiles)) {
+    const manifestFile = pathOrFiles.find((f) => /(^|\/)manifest\.json$/.test(f));
+
+    if (!manifestFile) {
+      throw new Error("Unable to locate a manifest file in your list of files.");
     }
 
-    // new mode, with a list of files
-    else if (Array.isArray(pathOrFiles)) {
-      var manifestFile = "";
+    const manifestDir = path.dirname(manifestFile);
 
-      pathOrFiles.some(function(f) {
-        if (/(^|\/)manifest.json$/.test(f)) {
-          manifestFile = f;
-          return true;
-        }
-      });
+    return {
+      path: path.resolve(manifestDir),
+      src: `{${pathOrFiles
+        .map((f) => path.relative(manifestDir, f).split(path.sep).join("/"))
+        .join(",")}}`,
+    };
+  }
 
-      if (!manifestFile) {
-        return reject(
-          new Error("Unable to locate a manifest file in your list of files.")
-        );
-      }
-
-      var manifestDir = path.dirname(manifestFile);
-
-      return resolve({
-        path: path.resolve(manifestDir),
-        src:
-          "{" +
-          pathOrFiles
-            .map(function(f) {
-              return path.relative(manifestDir, f);
-            })
-            .join(",") +
-          "}"
-      });
-    }
-
-    //
-    else {
-      reject(
-        new Error(
-          "load path is none of a folder location nor a list of files to pack"
-        )
-      );
-    }
-  });
-};
+  throw new Error("load path is none of a folder location nor a list of files to pack");
+}
