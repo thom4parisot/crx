@@ -6,6 +6,7 @@ var rsa = require("node-rsa");
 var {promisify} = require("util");
 var writeFile = promisify(fs.writeFile);
 var readFile = promisify(fs.readFile);
+var access = promisify(fs.access);
 
 var program = require("commander");
 var ChromeExtension = require(".");
@@ -29,32 +30,53 @@ program
     parseInt
   )
   .description("generate a private key in [directory]/key.pem")
-  .action(keygen);
+  .action(run(keygen));
 
 program
   .command("pack [directory]")
   .description("pack [directory] into a .crx extension")
   .option(
     "-o, --output <file>",
-    "write the crx content to <file> instead of stdout"
+    "write the crx content to <file>, defaults to <current directory name>.crx"
   )
+  .option("--stdout", "write the crx content to stdout instead of a file")
   .option("--zip-output <file>", "write the zip content to <file>")
   .option(
     "-p, --private-key <file>",
     "relative path to private key [key.pem], defaults to [directory/../key.pem]")
   .option(
     "-b, --max-buffer <total>",
-    "max amount of memory allowed to generate the crx, in byte"
+    "deprecated, has no effect"
   )
   .option(
     "-c, --crx-version [number]",
     "CRX format version, can be either 2 or 3, defaults to 3",
     parseInt
   )
-  .action(pack);
+  .action(run(pack));
 
 program.parse(process.argv);
 
+
+/**
+ * Wraps a command so that any error (thrown or rejected) is reported
+ * as a single line on stderr, with a non-zero exit code.
+ *
+ * @param {Function} command
+ * @returns {Function}
+ */
+function run(command) {
+  return function() {
+    var args = arguments;
+
+    return Promise.resolve()
+      .then(() => command.apply(null, args))
+      .catch(function(err) {
+        process.stderr.write("crx: " + err.message + "\n");
+        process.exitCode = 1;
+      });
+  };
+}
 
 /**
  * Generate a new key file
@@ -77,13 +99,15 @@ function keygen(dir, program) {
 
   var keyPath = join(dir, "key.pem");
 
-  fs.exists(keyPath, function(exists) {
-    if (exists && !program.force) {
-      throw new Error("key.pem already exists in the given location.");
-    }
+  return access(keyPath)
+    .then(() => true, () => false)
+    .then(function(exists) {
+      if (exists && !program.force) {
+        throw new Error("key.pem already exists in the given location.");
+      }
 
-    generateKeyFile(keyPath, program);
-  });
+      return generateKeyFile(keyPath, program);
+    });
 }
 
 function pack(dir, program) {
@@ -91,7 +115,6 @@ function pack(dir, program) {
   var keyPath = program.privateKey
     ? resolve(cwd, program.privateKey)
     : join(input, "..", "key.pem");
-  var output;
 
   if (program.output) {
     if (path.extname(program.output) !== ".crx") {
@@ -119,7 +142,7 @@ function pack(dir, program) {
     version: program.crxVersion || 3
   });
 
-  readFile(keyPath)
+  return readFile(keyPath)
     .then(null, function(err) {
       // If the key file doesn't exist, create one
       if (err.code === "ENOENT") {
@@ -133,40 +156,24 @@ function pack(dir, program) {
     })
     .then(function(key) {
       crx.privateKey = key;
+
+      return crx.load();
     })
-    .then(function() {
-      crx
-        .load()
-        .then(() => crx.loadContents())
-        .then(function(fileBuffer) {
-          if (program.zipOutput) {
-            var outFile = resolve(cwd, program.zipOutput);
+    .then(() => crx.loadContents())
+    .then(function(fileBuffer) {
+      if (program.zipOutput) {
+        return writeFile(resolve(cwd, program.zipOutput), fileBuffer);
+      }
 
-            fs.createWriteStream(outFile).end(fileBuffer);
-          }
-          else {
-            return crx.pack(fileBuffer);
-          }
-        })
-        .then(function(crxBuffer) {
-          if (program.zipOutput) {
-            return;
-          }
-          else if (program.output) {
-            output = program.output;
-          }
-          else {
-            output = path.basename(cwd) + ".crx";
-          }
+      return crx.pack(fileBuffer).then(function(crxBuffer) {
+        if (program.stdout) {
+          return new Promise(done => process.stdout.write(crxBuffer, done));
+        }
 
-          var outFile = resolve(cwd, output);
-          if (outFile) {
-            fs.createWriteStream(outFile).end(crxBuffer);
-          }
-          else {
-            process.stdout.end(crxBuffer);
-          }
-        });
+        var output = program.output || path.basename(cwd) + ".crx";
+
+        return writeFile(resolve(cwd, output), crxBuffer);
+      });
     });
 }
 

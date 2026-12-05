@@ -149,13 +149,14 @@ TESTS.generateUpdateXML = function(t, opts){
 };
 
 TESTS.generatePublicKey = function(t, opts) {
-  t.plan(2);
+  t.plan(3);
 
   var crx = newCrx(opts);
   crx.privateKey = null;
 
   crx.generatePublicKey().catch(function(err){
-    t.ok(err);
+    t.ok(err instanceof Error);
+    t.ok(/privateKey option has not been defined/.test(err.message));
   });
 
   newCrx(opts).generatePublicKey().then(function(publicKey){

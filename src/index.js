@@ -106,9 +106,9 @@ class ChromeExtension {
 
     return new Promise(function(resolve, reject) {
       if (!privateKey) {
-        return reject(
+        return reject(new Error(
           "Impossible to generate a public key: privateKey option has not been defined or is empty."
-        );
+        ));
       }
 
       var key = new RSA(privateKey);
@@ -128,7 +128,7 @@ class ChromeExtension {
 
     return new Promise(function(resolve, reject) {
       var archive = archiver("zip", { zlib: { level: 9 }});
-      var contents = Buffer.from("");
+      var chunks = [];
 
       if (!selfie.loaded) {
         throw new Error(
@@ -146,11 +146,11 @@ class ChromeExtension {
         @see https://github.com/oncletom/crx/issues/61
       */
       archive.on("data", function(buf) {
-        contents = Buffer.concat([contents, buf]);
+        chunks.push(buf);
       });
 
       archive.on("finish", function() {
-        resolve(contents);
+        resolve(Buffer.concat(chunks));
       });
 
       archive
