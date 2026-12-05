@@ -12,13 +12,14 @@ Packages are available to use `crx` with:
 
 ## Migrating from crx 5
 
-The API and the command line are unchanged:
+The API is unchanged:
 
 - `import ChromeExtension from 'crx'` (ES modules) and `const ChromeExtension = require('crx')` (CommonJS) both return the `ChromeExtension` class.
 - Node 26 or later is required.
 - `generateAppId()` throws when given bytes that are not a key, instead of returning a meaningless ID. A public key in PEM is now supported.
 - `generateAppId(path)` hashes the path the way Chrome does on the current platform: in UTF-16 on Windows (network paths included), in UTF-8 elsewhere.
 - Zip archives are reproducible: files are sorted, and their date is set to 1980-01-01.
+- `crx pack` no longer creates a private key: create it once with `crx keygen`, and keep it.
 
 ## Install
 
@@ -168,7 +169,7 @@ Use the `--stdout` option to write the signed extension to stdout instead of a f
 
 Use the `--zip-output` option to write the unsigned extension to a file.
 
-Use the `-p` option to specify an external private key. If this is not used, `key.pem` is used from the parent of the extension directory. If this option is not used and no `key.pem` file exists, one will be generated automatically.
+Use the `-p` option to specify an external private key. If this is not used, `key.pem` is used from the parent of the extension directory. The key must exist: `crx pack` stops with an error otherwise. It is not needed with `--zip-output`.
 
 Use the `--crx-version` option to specify which CRX format version to output. Can be either "2" or "3", defaults to "3". CRX2 is deprecated.
 
@@ -176,9 +177,19 @@ The `-b` option is deprecated and has no effect.
 
 On error, a message is printed on stderr and the command exits with code 1.
 
+### crx xml [directory] --codebase url [-o file] [--stdout] [-p private-key] [--crx-version number]
+
+Write the `update.xml` file of the specified directory (or the current directory), to host the extension yourself: Chrome reads it from the `update_url` of the manifest. Only `manifest.json` is read; nothing is packed.
+
+`--codebase` is required: it is the URL of the `.crx` file, written in the XML.
+
+By default, the XML is written to `update.xml`, in the current directory. Use the `-o` option to write it to another file, or `--stdout` to write it to stdout.
+
+The `-p` and `--crx-version` options work as for `crx pack`. The private key gives the extension ID written in the XML.
+
 ### crx keygen [directory]
 
-Generate a 2048-bit RSA private key within the directory (or the current directory). This is called automatically by `crx pack` if a key is not specified, and `key.pem` does not exist.
+Generate a 2048-bit RSA private key within the directory (or the current directory). Keep this key: it defines the extension ID, and a lost key means a new extension.
 
 Use the `--force` option to overwrite an existing private key located in the same given folder.
 
@@ -199,6 +210,7 @@ Given the following directory structure:
 run this:
 
 ```bash
+$ crx keygen
 $ cd myFirstExtension
 $ crx pack
 ```
@@ -227,7 +239,7 @@ $ cd myFirstExtension
 $ crx pack --stdout > ../myFirstExtension.crx
 ```
 
-As you can see a key is generated for you at `key.pem` (next to the extension directory) if none exists. You can also specify an external key. So if you have this:
+The key is `key.pem` next to the extension directory by default. You can also specify an external key. So if you have this:
 
 ```
 ├─┬ myFirstExtension
