@@ -10,7 +10,7 @@
     "url": "git+https://github.com/thom4parisot/crx.git"
   },
   "bin": {
-    "crx": "./src/cli.js"
+    "crx": "src/cli.js"
   },
   "files": [
     "src",
