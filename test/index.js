@@ -208,7 +208,7 @@ TESTS.generateUpdateXML = function(t, opts){
 };
 
 TESTS.generatePublicKey = function(t, opts) {
-  t.plan(3);
+  t.plan(4);
 
   var crx = newCrx(opts);
   crx.privateKey = null;
@@ -221,14 +221,23 @@ TESTS.generatePublicKey = function(t, opts) {
   newCrx(opts).generatePublicKey().then(function(publicKey){
     t.equals(publicKey.length, 162);
   });
+
+  newCrx(opts).generatePublicKey("pem").then(function(publicKey){
+    t.equals(publicKey, fs.readFileSync(join(__dirname, "expectations", "public-key.pem"), "utf8").trim());
+  });
 };
 
 TESTS.generateAppId = function(t, opts) {
-  t.plan(4);
+  t.plan(7);
 
-  t.throws(function() { newCrx(opts).generateAppId(); }, /Public key is neither set, nor given/);
+  t.throws(function() { newCrx(Object.assign({}, opts, {privateKey: null})).generateAppId(); }, /Public key is neither set, nor given/);
 
   var crx = newCrx(opts)
+
+  // from Private Key (given, or set on the instance)
+  t.equals(crx.generateAppId(privateKey), 'eoilidhiokfphdhpmhoaengdkehanjif');
+  t.equals(crx.generateAppId(privateKey.toString()), 'eoilidhiokfphdhpmhoaengdkehanjif');
+  t.equals(crx.generateAppId(), 'eoilidhiokfphdhpmhoaengdkehanjif');
 
   // from Public Key
   crx.generatePublicKey().then(function(publicKey){

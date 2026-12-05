@@ -44,6 +44,26 @@ function toIgnorePatterns (patterns, pattern) {
   return patterns.concat(pattern);
 }
 
+/**
+ * @param {Buffer|string} key
+ * @returns {boolean} true if `key` is a PEM encoded private key
+ */
+function isPrivateKey (key) {
+  return (typeof key === "string" || key instanceof Buffer)
+    && /-----BEGIN (RSA )?PRIVATE KEY-----/.test(key.toString());
+}
+
+/**
+ * @param {Buffer|string} privateKey PEM encoded private key
+ * @param {"der"|"pem"} [format="der"]
+ * @returns {Buffer|string}
+ */
+function publicKeyFrom (privateKey, format) {
+  var key = new RSA(privateKey);
+
+  return key.exportKey(format === "pem" ? "pkcs8-public-pem" : "pkcs8-public-der");
+}
+
 class ChromeExtension {
   constructor(attrs) {
     // Setup defaults
@@ -118,14 +138,16 @@ class ChromeExtension {
    * BC BREAK `this.publicKey` is not stored anymore (since 1.0.0)
    * BC BREAK callback parameter has been removed in favor to the promise interface.
    *
-   * @returns {Promise} Resolves to {Buffer} containing the public key
+   * @param {"der"|"pem"} [format="der"] DER (Buffer) or PEM (string, SPKI/PKCS#8 public key)
+   * @returns {Promise} Resolves to a {Buffer} (DER) or a {string} (PEM) containing the public key
    * @example
    *
-   * crx.generatePublicKey(function(publicKey){
+   * crx.generatePublicKey().then(function(publicKey){
    *   // do something with publicKey
+   *   // publicKey.toString("base64") is the `key` value of manifest.json
    * });
    */
-  generatePublicKey () {
+  generatePublicKey (format) {
     var privateKey = this.privateKey;
 
     return new Promise(function(resolve, reject) {
@@ -135,9 +157,7 @@ class ChromeExtension {
         ));
       }
 
-      var key = new RSA(privateKey);
-
-      resolve(key.exportKey("pkcs8-public-der"));
+      resolve(publicKeyFrom(privateKey, format));
     });
   }
 
@@ -188,17 +208,21 @@ class ChromeExtension {
   }
 
   /**
-   * Generates an appId from the publicKey.
-   * Public key has to be set for this to work, otherwise an error is thrown.
+   * Generates an appId from a public key, a private key (PEM) or a path.
+   * Without argument, uses `publicKey`, then `privateKey`; throws if none is set.
    *
    * BC BREAK `this.appId` is not stored anymore (since 1.0.0)
    * BC BREAK introduced `publicKey` parameter as it is not stored any more since 2.0.0
    *
-   * @param {Buffer|string} [publicKey] the public key to use to generate the app ID
+   * @param {Buffer|string} [keyOrPath] a public key (DER), a private key (PEM) or a path
    * @returns {string}
    */
   generateAppId (keyOrPath) {
-    keyOrPath = keyOrPath || this.publicKey;
+    keyOrPath = keyOrPath || this.publicKey || this.privateKey;
+
+    if (isPrivateKey(keyOrPath)) {
+      keyOrPath = publicKeyFrom(keyOrPath);
+    }
 
     if (typeof keyOrPath !== "string" && !(keyOrPath instanceof Buffer)) {
       throw new Error("Public key is neither set, nor given");
