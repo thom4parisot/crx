@@ -23,8 +23,7 @@
   },
   "scripts": {
     "test": "nyc tape ./test/*.js",
-    "posttest": "eslint src/*.js",
-    "version": "git add CHANGELOG.md"
+    "posttest": "eslint src/*.js"
   },
   "nyc": {
     "functions": 100,
