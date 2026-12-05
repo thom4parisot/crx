@@ -1,6 +1,6 @@
 ## Change Log
 
-### 4.0.2
+### 4.0.2 (2026/12/05)
 
 Last maintenance release of the 4.x line. **crx 4.x is no longer maintained: upgrade to crx@6** (ESM, Node.js >= 26).
 
