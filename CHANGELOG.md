@@ -2,22 +2,23 @@
 
 ### 6.0.0 (unreleased)
 
-ES module, Node ≥ 26, no runtime dependencies. The API and the command line are unchanged: `import ChromeExtension from "crx"` and `require("crx")` both return the `ChromeExtension` class.
+ES module, Node ≥ 26, no runtime dependencies, hence no vulnerable transitive dependency (#89, #111). The API and the command line are unchanged: `import ChromeExtension from "crx"` and `require("crx")` both return the `ChromeExtension` class.
 
 **Breaking changes**
 
 - Requires Node 26 or later. crx 5.x stays available for older versions.
 - The default branch of the repository is renamed from `master` to `main`.
-- TypeScript: types are generated from the source; `ChromeExtension.Options` and `ChromeExtension.Manifest` become the `Options` and `Manifest` named type exports.
+- TypeScript: types are generated from the source; `ChromeExtension.Options` and `ChromeExtension.Manifest` become the `Options` and `Manifest` named type exports (#82, #135).
 - `generateAppId()` throws when given bytes that are not a key, instead of hashing them.
-- `generateAppId(path)` follows the current platform, as Chrome does: UTF-16 on Windows (network paths included), UTF-8 elsewhere. A Windows path computed on macOS or Linux no longer gives the Windows ID.
+- `generateAppId(path)` follows the current platform, as Chrome does: UTF-16 on Windows (network paths included), UTF-8 elsewhere. A Windows path computed on macOS or Linux no longer gives the Windows ID (#77, #79, #81).
 
 **Changes**
 
 - `ChromeExtension.CRX_V2` and `ChromeExtension.CRX_V3` static constants for the `version` option; `CRX_V3` is the default. Numbers and strings are still accepted.
-- Zip archives are built by crx itself (zlib deflate, `fs.glob`), instead of archiver: files are sorted and dated 1980-01-01, so the same extension gives the same package.
-- RSA keys use `node:crypto` instead of node-rsa; `generatePublicKey()` and `generateAppId()` accept a PEM public key.
-- The CRX3 header is encoded without pbf; packages are byte for byte identical to crx 5.x.
+- Zip archives are built by crx itself (zlib deflate, `fs.glob`), instead of archiver: files are sorted and dated 1980-01-01, so the same extension gives the same package (#121).
+- Faster packing: a 50 MB extension is packed in 0.6 s instead of 0.95 s with crx 5.1 (#149).
+- RSA keys use `node:crypto` instead of node-rsa (#85); `generatePublicKey()` and `generateAppId()` accept a PEM public key (#84).
+- The CRX3 header is encoded without pbf; for the same zip, CRX2 and CRX3 packages are byte for byte identical to crx 5.x.
 - The command line uses `util.parseArgs` instead of commander; unknown commands and options are reported as errors.
 
 **Maintenance**
