@@ -266,6 +266,25 @@ TESTS["end to end"] = function (t, opts) {
     .then(t.end);
 };
 
+test("deprecation warnings", function(t){
+  var warnings = [];
+  var onWarning = w => warnings.push(w.code);
+
+  process.on("warning", onWarning);
+
+  new ChromeExtension({version: 2});
+  new ChromeExtension({version: 2});
+  new ChromeExtension({maxBuffer: 1000});
+  new ChromeExtension({maxBuffer: undefined, version: 3});
+
+  // warnings are emitted on next tick
+  setImmediate(function(){
+    process.removeListener("warning", onWarning);
+    t.deepEqual(warnings, ["CRX_DEP_CRX2", "CRX_DEP_MAXBUFFER"], "each warning emitted once");
+    t.end();
+  });
+});
+
 // Setup list of different configurations to test
 // Each key is the test name prefix.
 // Each value is an options obect to be passed to test implementation.

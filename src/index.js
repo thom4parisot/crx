@@ -21,6 +21,21 @@ const DEFAULTS = {
   version: 3,
 };
 
+var emittedWarnings = {};
+
+/**
+ * Emits a deprecation warning, once per process.
+ *
+ * @param {string} message
+ * @param {string} code
+ */
+function deprecate (message, code) {
+  if (!emittedWarnings[code]) {
+    emittedWarnings[code] = true;
+    process.emitWarning(message, "DeprecationWarning", code);
+  }
+}
+
 /**
  * Files that are never packed, whatever the `ignore` option says.
  * Private keys must not leak into a published extension.
@@ -68,6 +83,17 @@ class ChromeExtension {
   constructor(attrs) {
     // Setup defaults
     Object.assign(this, DEFAULTS, attrs);
+
+    if (this.version === 2) {
+      deprecate(
+        "CRX2 is deprecated: Chrome refuses CRX2 packages since version 73. Use version 3.",
+        "CRX_DEP_CRX2"
+      );
+    }
+
+    if (this.maxBuffer !== undefined) {
+      deprecate("The maxBuffer option is deprecated and has no effect.", "CRX_DEP_MAXBUFFER");
+    }
 
     this.loaded = false;
   }
