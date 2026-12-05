@@ -11,7 +11,7 @@ ES module, Node ≥ 26, no runtime dependencies, hence no vulnerable transitive 
 - TypeScript: types are generated from the source; `ChromeExtension.Options` and `ChromeExtension.Manifest` become the `Options` and `Manifest` named type exports (#82, #135).
 - `generateAppId()` throws when given bytes that are not a key, instead of hashing them.
 - `generateAppId(path)` follows the current platform, as Chrome does: UTF-16 on Windows (network paths included), UTF-8 elsewhere. A Windows path computed on macOS or Linux no longer gives the Windows ID (#77, #79, #81).
-- `crx pack` no longer creates a private key when none is found: it stops with an error. Create the key once with `crx keygen` and keep it, since it defines the extension ID.
+- `crx pack` requires `-p`: it no longer looks for `key.pem` next to the extension directory, nor creates a key when none is found, and stops with an error instead. Create the key once with `crx keygen` and keep it, since it defines the extension ID. `--zip-output` needs no key.
 
 **Changes**
 

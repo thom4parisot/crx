@@ -37,5 +37,5 @@ jobs:
           crx pack ./test/myFirstExtension --zip-output test.zip
           crx pack ./test/myFirstExtension -p ./test/key.pem --stdout > stdout.crx
           test "$(head -c 4 stdout.crx)" = "Cr24"
-          crx xml ./test/myFirstExtension --codebase https://example.com/test.crx -o update.xml
+          crx xml ./test/myFirstExtension -p ./test/key.pem --codebase https://example.com/test.crx -o update.xml
           grep -q "codebase='https://example.com/test.crx'" update.xml

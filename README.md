@@ -19,7 +19,7 @@ The API is unchanged:
 - `generateAppId()` throws when given bytes that are not a key, instead of returning a meaningless ID. A public key in PEM is now supported.
 - `generateAppId(path)` hashes the path the way Chrome does on the current platform: in UTF-16 on Windows (network paths included), in UTF-8 elsewhere.
 - Zip archives are reproducible: files are sorted, and their date is set to 1980-01-01.
-- `crx pack` no longer creates a private key: create it once with `crx keygen`, and keep it.
+- `crx pack` no longer creates a private key, nor looks for one by default: create it once with `crx keygen`, keep it, and give it with `-p`.
 
 ## Install
 
@@ -157,7 +157,7 @@ new ChromeExtension({ privateKey: await fs.readFile("./key.pem") }).generateAppI
 
 ## CLI API
 
-### crx pack [directory] [-o file] [--stdout] [--zip-output file] [-p private-key] [--crx-version number]
+### crx pack [directory] -p private-key [-o file] [--stdout] [--zip-output file] [--crx-version number]
 
 Pack the specified directory into a .crx package. If no directory is specified, the current working directory is used.
 
@@ -169,7 +169,7 @@ Use the `--stdout` option to write the signed extension to stdout instead of a f
 
 Use the `--zip-output` option to write the unsigned extension to a file.
 
-Use the `-p` option to specify an external private key. If this is not used, `key.pem` is used from the parent of the extension directory. The key must exist: `crx pack` stops with an error otherwise. It is not needed with `--zip-output`.
+The `-p` option gives the private key, and is required: there is no default location. The key must exist, `crx pack` stops with an error otherwise. It is not needed with `--zip-output`.
 
 Use the `--crx-version` option to specify which CRX format version to output. Can be either "2" or "3", defaults to "3". CRX2 is deprecated.
 
@@ -177,7 +177,7 @@ The `-b` option is deprecated and has no effect.
 
 On error, a message is printed on stderr and the command exits with code 1.
 
-### crx xml [directory] --codebase url [-o file] [--stdout] [-p private-key] [--crx-version number]
+### crx xml [directory] --codebase url -p private-key [-o file] [--stdout] [--crx-version number]
 
 Write the `update.xml` file of the specified directory (or the current directory), to host the extension yourself: Chrome reads it from the `update_url` of the manifest. Only `manifest.json` is read; nothing is packed.
 
@@ -185,7 +185,7 @@ Write the `update.xml` file of the specified directory (or the current directory
 
 By default, the XML is written to `update.xml`, in the current directory. Use the `-o` option to write it to another file, or `--stdout` to write it to stdout.
 
-The `-p` and `--crx-version` options work as for `crx pack`. The private key gives the extension ID written in the XML.
+The `-p` option is required, as for `crx pack`: the private key gives the extension ID written in the XML. `--crx-version` works as for `crx pack`.
 
 ### crx keygen [directory]
 
@@ -212,7 +212,7 @@ run this:
 ```bash
 $ crx keygen
 $ cd myFirstExtension
-$ crx pack
+$ crx pack -p ../key.pem
 ```
 
 to generate this:
@@ -229,17 +229,17 @@ You can also name the output file like this:
 
 ```bash
 $ cd myFirstExtension
-$ crx pack -o myFirstExtension.crx
+$ crx pack -p ../key.pem -o myFirstExtension.crx
 ```
 
 to get the same results, or also pipe to the file manually like this.
 
 ```bash
 $ cd myFirstExtension
-$ crx pack --stdout > ../myFirstExtension.crx
+$ crx pack -p ../key.pem --stdout > ../myFirstExtension.crx
 ```
 
-The key is `key.pem` next to the extension directory by default. You can also specify an external key. So if you have this:
+The key can be stored anywhere, `-p` gives its location. So if you have this:
 
 ```
 ├─┬ myFirstExtension

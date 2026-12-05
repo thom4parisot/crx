@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { access, copyFile, mkdir, readFile, readdir } from "node:fs/promises";
+import { access, readFile, readdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpDir, zipEntries } from "./helpers.js";
@@ -116,28 +116,22 @@ describe("cli", () => {
     );
   });
 
-  it("never creates a private key", async () => {
+  it("requires an existing private key, given with -p", async () => {
     const dir = await tmpDir("crx-cli-");
-    const ext = join(dir, "ext");
 
-    await mkdir(ext);
-    for (const file of await readdir(EXTENSION)) {
-      await copyFile(join(EXTENSION, file), join(ext, file));
-    }
-
-    // Without directory: packs the current one, with ../key.pem by default.
+    // test/key.pem sits next to the extension: it is not used by default.
     assertCleanError(
-      await crx(["pack", "-o", join(dir, "out.crx")], ext),
-      /^crx: private key not found: .*key\.pem\. Create one with 'crx keygen'\./,
+      await crx(["pack", EXTENSION, "-o", join(dir, "out.crx")]),
+      /^crx: -p, --private-key is required\./,
     );
     assertCleanError(
-      await crx(["pack", ext, "-p", join(dir, "missing.pem"), "-o", join(dir, "out.crx")]),
-      /^crx: private key not found: .*missing\.pem/,
+      await crx(["pack", EXTENSION, "-p", join(dir, "missing.pem"), "-o", join(dir, "out.crx")]),
+      /^crx: private key not found: .*missing\.pem\. Create one with 'crx keygen'\./,
     );
-    await assert.rejects(access(join(dir, "key.pem")), "no key created");
+    assert.deepEqual(await readdir(dir), [], "no key nor package created");
 
-    // The zip does not need a key.
-    const result = await crx(["pack", "--zip-output", join(dir, "out.zip")], ext);
+    // The zip does not need a key. Without directory: packs the current one.
+    const result = await crx(["pack", "--zip-output", join(dir, "out.zip")], EXTENSION);
     assert.equal(result.code, 0);
   });
 
@@ -180,8 +174,7 @@ describe("cli", () => {
     it("writes update.xml by default, or the -o file", async () => {
       const dir = await tmpDir("crx-cli-");
 
-      // test/key.pem is the default key of test/myFirstExtension.
-      let result = await crx(["xml", EXTENSION, "--codebase", codebase], dir);
+      let result = await crx(["xml", EXTENSION, "-p", KEY, "--codebase", codebase], dir);
       assert.equal(result.code, 0);
       assert.equal(
         await readFile(join(dir, "update.xml"), "utf8"),
@@ -195,12 +188,22 @@ describe("cli", () => {
     });
 
     it("writes to stdout, for CRX2 too, from the current directory", async () => {
-      let result = await crx(["xml", EXTENSION, "--codebase", codebase, "-c", "2", "--stdout"]);
+      let result = await crx([
+        "xml",
+        EXTENSION,
+        "-p",
+        KEY,
+        "--codebase",
+        codebase,
+        "-c",
+        "2",
+        "--stdout",
+      ]);
       assert.equal(result.code, 0);
       assert.equal(result.stdout.toString(), await expectation("updateCRX2.xml"));
 
       // Without directory: the current one.
-      result = await crx(["xml", "--codebase", codebase, "--stdout"], EXTENSION);
+      result = await crx(["xml", "-p", KEY, "--codebase", codebase, "--stdout"], EXTENSION);
       assert.equal(result.code, 0);
       assert.equal(result.stdout.toString(), await expectation("updateCRX3.xml"));
     });
@@ -209,6 +212,10 @@ describe("cli", () => {
       assertCleanError(
         await crx(["xml", EXTENSION]),
         /^crx: --codebase is required for the xml command\./,
+      );
+      assertCleanError(
+        await crx(["xml", EXTENSION, "--codebase", codebase]),
+        /^crx: -p, --private-key is required\./,
       );
       assertCleanError(
         await crx(["xml", EXTENSION, "--codebase", codebase, "-o", "update.txt"]),

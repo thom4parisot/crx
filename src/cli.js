@@ -22,8 +22,8 @@ Commands:
   pack [options] [directory]      pack [directory] into a .crx extension
     -o, --output <file>           write the crx content to <file>, defaults to <current directory name>.crx
     --stdout                      write the crx content to stdout instead of a file
-    --zip-output <file>           write the zip content to <file>
-    -p, --private-key <file>      relative path to private key [key.pem], defaults to [directory/../key.pem]
+    --zip-output <file>           write the zip content to <file>, no private key needed
+    -p, --private-key <file>      path to the private key, required
     -b, --max-buffer <total>      deprecated, has no effect
     -c, --crx-version <number>    CRX format version, can be either 2 or 3, defaults to 3
 
@@ -31,7 +31,7 @@ Commands:
     --codebase <url>              URL of the .crx file, required
     -o, --output <file>           write the XML to <file>, defaults to update.xml
     --stdout                      write the XML to stdout instead of a file
-    -p, --private-key <file>      relative path to private key [key.pem], defaults to [directory/../key.pem]
+    -p, --private-key <file>      path to the private key, required
     -c, --crx-version <number>    CRX format version, can be either 2 or 3, defaults to 3
 
 The private key must exist: create it once with 'crx keygen' and keep it,
@@ -158,17 +158,18 @@ async function keygen(directory, options) {
 }
 
 /**
- * Reads the private key: `-p`, or `key.pem` next to the extension directory.
- * A missing key is an error: a new key would give another extension ID.
+ * Reads the private key given with `-p`. There is no default location, and a
+ * missing key is an error: a new key would give another extension ID.
  *
- * @param {string} input Extension directory.
  * @param {CommandOptions} options
  * @returns {Promise<Buffer>}
  */
-async function readPrivateKey(input, options) {
-  const keyPath = options["private-key"]
-    ? path.resolve(options["private-key"])
-    : path.join(input, "..", "key.pem");
+async function readPrivateKey(options) {
+  if (!options["private-key"]) {
+    throw new Error("-p, --private-key is required.");
+  }
+
+  const keyPath = path.resolve(options["private-key"]);
 
   try {
     return await readFile(keyPath);
@@ -222,6 +223,11 @@ async function pack(directory, options) {
     version: crxVersion(options),
   });
 
+  // The key is only needed to sign the package, not for --zip-output.
+  if (!options["zip-output"]) {
+    crx.privateKey = await readPrivateKey(options);
+  }
+
   await crx.load();
   const contents = await crx.loadContents();
 
@@ -230,8 +236,6 @@ async function pack(directory, options) {
     return;
   }
 
-  // The key is only needed to sign the package, not for --zip-output.
-  crx.privateKey = await readPrivateKey(input, options);
   const crxBuffer = await crx.pack(contents);
   await writeOutput(crxBuffer, options, `${path.basename(process.cwd())}.crx`);
 }
@@ -258,7 +262,7 @@ async function xml(directory, options) {
     codebase: options.codebase,
     version: crxVersion(options),
   });
-  crx.privateKey = await readPrivateKey(input, options);
+  crx.privateKey = await readPrivateKey(options);
   await crx.load();
 
   await writeOutput(crx.generateUpdateXML(), options, "update.xml");
