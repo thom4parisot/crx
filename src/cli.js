@@ -1,180 +1,271 @@
 #!/usr/bin/env node
 
-var path = require("path");
-var fs = require("fs");
-var rsa = require("node-rsa");
-var {promisify} = require("util");
-var writeFile = promisify(fs.writeFile);
-var readFile = promisify(fs.readFile);
-var access = promisify(fs.access);
+import { access, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { parseArgs } from "node:util";
+import ChromeExtension from "./index.js";
+import { generatePrivateKey } from "./keys.js";
 
-var program = require("commander");
-var ChromeExtension = require(".");
-var pkg = require("../package.json");
+const { version } = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
 
-var resolve = path.resolve;
-var join = path.join;
+const HELP = `Usage: crx [options] [command]
 
-var cwd = process.cwd();
+Options:
+  -V, --version                   output the version number
+  -h, --help                      output usage information
 
-program.version(pkg.version);
-// coming soon
-// .option("-x, --xml", "output autoupdate xml instead of extension ")
+Commands:
+  keygen [options] [directory]    generate a private key in [directory]/key.pem
+    --force                       overwrite the private key if it exists
+    -c, --crx-version <number>    CRX format version, can be either 2 or 3, defaults to 3
 
-program
-  .command("keygen [directory]")
-  .option("--force", "overwrite the private key if it exists")
-  .option(
-    "-c, --crx-version [number]",
-    "CRX format version, can be either 2 or 3, defaults to 3",
-    parseInt
-  )
-  .description("generate a private key in [directory]/key.pem")
-  .action(run(keygen));
+  pack [options] [directory]      pack [directory] into a .crx extension
+    -o, --output <file>           write the crx content to <file>, defaults to <current directory name>.crx
+    --stdout                      write the crx content to stdout instead of a file
+    --zip-output <file>           write the zip content to <file>, no private key needed
+    -p, --private-key <file>      path to the private key, required
+    -b, --max-buffer <total>      deprecated, has no effect
+    -c, --crx-version <number>    CRX format version, can be either 2 or 3, defaults to 3
 
-program
-  .command("pack [directory]")
-  .description("pack [directory] into a .crx extension")
-  .option(
-    "-o, --output <file>",
-    "write the crx content to <file>, defaults to <current directory name>.crx"
-  )
-  .option("--stdout", "write the crx content to stdout instead of a file")
-  .option("--zip-output <file>", "write the zip content to <file>")
-  .option(
-    "-p, --private-key <file>",
-    "relative path to private key [key.pem], defaults to [directory/../key.pem]")
-  .option(
-    "-b, --max-buffer <total>",
-    "deprecated, has no effect"
-  )
-  .option(
-    "-c, --crx-version [number]",
-    "CRX format version, can be either 2 or 3, defaults to 3",
-    parseInt
-  )
-  .action(run(pack));
+  xml [options] [directory]       write the update.xml of [directory], to host the extension yourself
+    --codebase <url>              URL of the .crx file, required
+    -o, --output <file>           write the XML to <file>, defaults to update.xml
+    --stdout                      write the XML to stdout instead of a file
+    -p, --private-key <file>      path to the private key, required
+    -c, --crx-version <number>    CRX format version, can be either 2 or 3, defaults to 3
 
-program.parse(process.argv);
+The private key must exist: create it once with 'crx keygen' and keep it,
+it defines the extension ID.
+`;
 
+/** @type {import("node:util").ParseArgsOptionsConfig} */
+const CRX_VERSION = { "crx-version": { type: "string", short: "c" } };
+
+const COMMANDS = {
+  keygen: {
+    options: { ...CRX_VERSION, force: { type: "boolean" } },
+    run: keygen,
+  },
+  pack: {
+    options: {
+      ...CRX_VERSION,
+      output: { type: "string", short: "o" },
+      stdout: { type: "boolean" },
+      "zip-output": { type: "string" },
+      "private-key": { type: "string", short: "p" },
+      "max-buffer": { type: "string", short: "b" },
+    },
+    run: pack,
+  },
+  xml: {
+    options: {
+      ...CRX_VERSION,
+      codebase: { type: "string" },
+      output: { type: "string", short: "o" },
+      stdout: { type: "boolean" },
+      "private-key": { type: "string", short: "p" },
+    },
+    run: xml,
+  },
+};
 
 /**
- * Wraps a command so that any error (thrown or rejected) is reported
- * as a single line on stderr, with a non-zero exit code.
+ * @typedef {object} CommandOptions
+ * @property {boolean} [force]
+ * @property {string} [crx-version]
+ * @property {string} [output]
+ * @property {boolean} [stdout]
+ * @property {string} [zip-output]
+ * @property {string} [private-key]
+ * @property {string} [max-buffer]
+ * @property {string} [codebase]
+ */
+
+/**
+ * Runs the command line, and reports any error as a single line on stderr,
+ * with a non-zero exit code.
  *
- * @param {Function} command
- * @returns {Function}
+ * @param {string[]} argv
  */
-function run(command) {
-  return function() {
-    var args = arguments;
+async function main(argv) {
+  try {
+    const [first, ...rest] = argv;
 
-    return Promise.resolve()
-      .then(() => command.apply(null, args))
-      .catch(function(err) {
-        process.stderr.write("crx: " + err.message + "\n");
-        process.exitCode = 1;
-      });
-  };
+    if (first === "-V" || first === "--version") {
+      process.stdout.write(`${version}\n`);
+      return;
+    }
+
+    if (first === undefined || first === "-h" || first === "--help") {
+      process.stdout.write(HELP);
+      return;
+    }
+
+    if (!Object.hasOwn(COMMANDS, first)) {
+      throw new Error(`unknown command '${first}'. See 'crx --help'.`);
+    }
+
+    const command = COMMANDS[/** @type {keyof typeof COMMANDS} */ (first)];
+    const { values, positionals } = parseArgs({
+      args: rest,
+      options: /** @type {import("node:util").ParseArgsOptionsConfig} */ (command.options),
+      allowPositionals: true,
+    });
+
+    await command.run(positionals[0], /** @type {CommandOptions} */ (values));
+  } catch (error) {
+    process.stderr.write(`crx: ${/** @type {Error} */ (error).message}\n`);
+    process.exitCode = 1;
+  }
 }
 
 /**
- * Generate a new key file
- * @param {String} keyPath path of the key file to create
- * @param {Object} opts
- * @returns {Promise}
+ * @param {CommandOptions} options
+ * @returns {2 | 3}
  */
-function generateKeyFile(keyPath, opts) {
-  // Chromium (tested on 72.0.3626.109) which generates CRX v3 files requires pkcs8 key
-  var pkcs = "pkcs" + (opts.crxVersion === 2 ? "1" : "8") + "-private-pem";
-
-  return Promise.resolve(new rsa({ b: 2048 }))
-    .then(key => key.exportKey(pkcs))
-    .then(keyVal => writeFile(keyPath, keyVal))
-  ;
+function crxVersion(options) {
+  return Number.parseInt(options["crx-version"] ?? "", 10) === 2 ? 2 : 3;
 }
 
-function keygen(dir, program) {
-  dir = dir ? resolve(cwd, dir) : cwd;
-
-  var keyPath = join(dir, "key.pem");
-
-  return access(keyPath)
-    .then(() => true, () => false)
-    .then(function(exists) {
-      if (exists && !program.force) {
-        throw new Error("key.pem already exists in the given location.");
-      }
-
-      return generateKeyFile(keyPath, program);
-    });
+/**
+ * Generates a new key file. CRX2 uses a PKCS#1 key, CRX3 a PKCS#8 key.
+ *
+ * @param {string} keyPath
+ * @param {CommandOptions} options
+ * @returns {Promise<void>}
+ */
+function generateKeyFile(keyPath, options) {
+  const format = crxVersion(options) === 2 ? "pkcs1" : "pkcs8";
+  return writeFile(keyPath, generatePrivateKey({ format }));
 }
 
-function pack(dir, program) {
-  var input = dir ? resolve(cwd, dir) : cwd;
-  var keyPath = program.privateKey
-    ? resolve(cwd, program.privateKey)
-    : join(input, "..", "key.pem");
+/**
+ * @param {string | undefined} directory
+ * @param {CommandOptions} options
+ */
+async function keygen(directory, options) {
+  const keyPath = path.join(path.resolve(directory ?? ""), "key.pem");
+  const exists = await access(keyPath).then(
+    () => true,
+    () => false,
+  );
 
-  if (program.output) {
-    if (path.extname(program.output) !== ".crx") {
-      throw new Error(
-        "-o file is expected to have a `.crx` suffix: [" +
-          program.output +
-          "] was given."
-      );
-    }
+  if (exists && !options.force) {
+    throw new Error("key.pem already exists in the given location.");
   }
 
-  if (program.zipOutput) {
-    if (path.extname(program.zipOutput) !== ".zip") {
-      throw new Error(
-        "--zip-output file is expected to have a `.zip` suffix: [" +
-          program.zipOutput +
-          "] was given."
-      );
-    }
+  await generateKeyFile(keyPath, options);
+}
+
+/**
+ * Reads the private key given with `-p`. There is no default location, and a
+ * missing key is an error: a new key would give another extension ID.
+ *
+ * @param {CommandOptions} options
+ * @returns {Promise<Buffer>}
+ */
+async function readPrivateKey(options) {
+  if (!options["private-key"]) {
+    throw new Error("-p, --private-key is required.");
   }
 
-  var crx = new ChromeExtension({
+  const keyPath = path.resolve(options["private-key"]);
+
+  try {
+    return await readFile(keyPath);
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code === "ENOENT") {
+      throw new Error(`private key not found: ${keyPath}. Create one with 'crx keygen'.`);
+    }
+    throw error;
+  }
+}
+
+/**
+ * Writes to stdout with `--stdout`, otherwise to the `-o` file or `defaultFile`.
+ *
+ * @param {Buffer} content
+ * @param {CommandOptions} options
+ * @param {string} defaultFile
+ * @returns {Promise<void>}
+ */
+async function writeOutput(content, options, defaultFile) {
+  if (options.stdout) {
+    await new Promise((done) => process.stdout.write(content, done));
+    return;
+  }
+
+  await writeFile(path.resolve(options.output || defaultFile), content);
+}
+
+/**
+ * @param {string | undefined} directory
+ * @param {CommandOptions} options
+ */
+async function pack(directory, options) {
+  const input = path.resolve(directory ?? "");
+
+  if (options.output && path.extname(options.output) !== ".crx") {
+    throw new Error(
+      `-o file is expected to have a \`.crx\` suffix: [${options.output}] was given.`,
+    );
+  }
+
+  if (options["zip-output"] && path.extname(options["zip-output"]) !== ".zip") {
+    throw new Error(
+      `--zip-output file is expected to have a \`.zip\` suffix: [${options["zip-output"]}] was given.`,
+    );
+  }
+
+  const crx = new ChromeExtension({
     rootDirectory: input,
-    maxBuffer: program.maxBuffer,
-    version: program.crxVersion || 3
+    maxBuffer: options["max-buffer"] === undefined ? undefined : Number(options["max-buffer"]),
+    version: crxVersion(options),
   });
 
-  return readFile(keyPath)
-    .then(null, function(err) {
-      // If the key file doesn't exist, create one
-      if (err.code === "ENOENT") {
-        return generateKeyFile(keyPath, program).then(() => {
-          process.stderr.write("Created new private key at: " + keyPath + ".\n");
-          return readFile(keyPath);
-        });
-      } else {
-        throw err;
-      }
-    })
-    .then(function(key) {
-      crx.privateKey = key;
+  // The key is only needed to sign the package, not for --zip-output.
+  if (!options["zip-output"]) {
+    crx.privateKey = await readPrivateKey(options);
+  }
 
-      return crx.load();
-    })
-    .then(() => crx.loadContents())
-    .then(function(fileBuffer) {
-      if (program.zipOutput) {
-        return writeFile(resolve(cwd, program.zipOutput), fileBuffer);
-      }
+  await crx.load();
+  const contents = await crx.loadContents();
 
-      return crx.pack(fileBuffer).then(function(crxBuffer) {
-        if (program.stdout) {
-          return new Promise(done => process.stdout.write(crxBuffer, done));
-        }
+  if (options["zip-output"]) {
+    await writeFile(path.resolve(options["zip-output"]), contents);
+    return;
+  }
 
-        var output = program.output || path.basename(cwd) + ".crx";
-
-        return writeFile(resolve(cwd, output), crxBuffer);
-      });
-    });
+  const crxBuffer = await crx.pack(contents);
+  await writeOutput(crxBuffer, options, `${path.basename(process.cwd())}.crx`);
 }
 
-module.exports = program;
+/**
+ * @param {string | undefined} directory
+ * @param {CommandOptions} options
+ */
+async function xml(directory, options) {
+  const input = path.resolve(directory ?? "");
+
+  if (!options.codebase) {
+    throw new Error("--codebase is required for the xml command.");
+  }
+
+  if (options.output && path.extname(options.output) !== ".xml") {
+    throw new Error(
+      `-o file is expected to have a \`.xml\` suffix: [${options.output}] was given.`,
+    );
+  }
+
+  const crx = new ChromeExtension({
+    rootDirectory: input,
+    codebase: options.codebase,
+    version: crxVersion(options),
+  });
+  crx.privateKey = await readPrivateKey(options);
+  await crx.load();
+
+  await writeOutput(crx.generateUpdateXML(), options, "update.xml");
+}
+
+await main(process.argv.slice(2));

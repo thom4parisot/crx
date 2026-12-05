@@ -1,13 +1,62 @@
-"use strict";
+import fs from "node:fs/promises";
+import path from "node:path";
+import crx2 from "./crx2.js";
+import crx3 from "./crx3.js";
+import { appId, publicKey } from "./keys.js";
+import resolve from "./resolver.js";
+import { zip } from "./zip.js";
 
-var path = require("path");
-var join = path.join;
-var crypto = require("crypto");
-var RSA = require("node-rsa");
-var archiver = require("archiver");
-var resolve = require("./resolver.js");
-var crx2 = require("./crx2.js");
-var crx3 = require("./crx3.js");
+/**
+ * CRX2 is deprecated: Chrome refuses it since version 73.
+ *
+ * @typedef {2 | 3} CrxVersion
+ */
+
+/**
+ * Content of manifest.json.
+ *
+ * @typedef {{ version: string, minimum_chrome_version?: string, [key: string]: unknown }} Manifest
+ */
+
+/**
+ * Entry given by `glob()` with `withFileTypes: true`, like `fs.Dirent`.
+ *
+ * @typedef {object} FileEntry
+ * @property {string} name
+ * @property {string} parentPath
+ * @property {() => boolean} isFile
+ */
+
+/**
+ * File system the extension is read from, shaped like `node:fs/promises`
+ * (e.g. `memfs.fs.promises`). Only `readFile()` and `glob()` are used.
+ *
+ * @typedef {object} FileSystem
+ * @property {(path: string) => Promise<Uint8Array>} readFile
+ * @property {(pattern: string, options: { cwd: string, withFileTypes: true, exclude: (entry: FileEntry) => boolean }) => AsyncIterable<FileEntry>} glob
+ */
+
+/**
+ * @typedef {object} Options
+ * @property {string | null} [appId]
+ * @property {string | string[]} [rootDirectory] Extension directory, or list
+ *   of files (including manifest.json).
+ * @property {Buffer | null} [publicKey]
+ * @property {Buffer | string | null} [privateKey] PEM encoded private key.
+ * @property {string | null} [codebase] URL of the .crx file, used by
+ *   `generateUpdateXML()`.
+ * @property {string | null} [path]
+ * @property {string} [src]
+ * @property {string[]} [ignore] Patterns of files to leave out, defaults to
+ *   `["*.crx"]`. A pattern without "/" matches at any depth.
+ *   `*.pem`, `.git` and `node_modules` are always left out.
+ * @property {CrxVersion | `${CrxVersion}`} [version] CRX format version:
+ *   `ChromeExtension.CRX_V3` (default) or `ChromeExtension.CRX_V2`. Also
+ *   accepted as a number or a string.
+ * @property {number} [maxBuffer] Deprecated, has no effect.
+ * @property {FileSystem} [fs] File system to read the extension from, shaped like
+ *   `node:fs/promises` (the default).
+ */
 
 const DEFAULTS = {
   appId: null,
@@ -18,23 +67,8 @@ const DEFAULTS = {
   path: null,
   src: "**",
   ignore: ["*.crx"],
-  version: 3,
+  fs,
 };
-
-var emittedWarnings = {};
-
-/**
- * Emits a deprecation warning, once per process.
- *
- * @param {string} message
- * @param {string} code
- */
-function deprecate (message, code) {
-  if (!emittedWarnings[code]) {
-    emittedWarnings[code] = true;
-    process.emitWarning(message, "DeprecationWarning", code);
-  }
-}
 
 /**
  * Files that are never packed, whatever the `ignore` option says.
@@ -42,55 +76,120 @@ function deprecate (message, code) {
  */
 const ALWAYS_IGNORED = ["*.pem", ".git", "node_modules"];
 
+/** @type {Set<string>} */
+const emittedWarnings = new Set();
+
 /**
- * A pattern without a slash matches a file or a directory name
- * at any depth (including the directory content).
- * Other patterns are relative to the extension root.
+ * Emits a deprecation warning, once per process.
  *
- * @param {string[]} patterns
+ * @param {string} message
+ * @param {string} code
+ */
+function deprecate(message, code) {
+  if (!emittedWarnings.has(code)) {
+    emittedWarnings.add(code);
+    process.emitWarning(message, "DeprecationWarning", code);
+  }
+}
+
+/**
+ * A pattern without a slash matches a file or a directory name at any depth
+ * (including the directory content). Other patterns are relative to the
+ * extension root.
+ *
  * @param {string} pattern
  * @returns {string[]}
  */
-function toIgnorePatterns (patterns, pattern) {
-  if (pattern.indexOf("/") === -1) {
-    return patterns.concat("**/" + pattern, "**/" + pattern + "/**");
+function toIgnorePatterns(pattern) {
+  return pattern.includes("/") ? [pattern] : [`**/${pattern}`, `**/${pattern}/**`];
+}
+
+/**
+ * Lists the files to pack, sorted, as paths relative to `cwd` with `/`
+ * separators. Hidden files are left out.
+ *
+ * @param {FileSystem} fileSystem
+ * @param {string} cwd
+ * @param {string} src Glob pattern; without a slash, it matches at any depth.
+ * @param {string[]} ignore
+ * @returns {Promise<string[]>}
+ */
+async function listFiles(fileSystem, cwd, src, ignore) {
+  const pattern = src.includes("/") ? src : `**/${src}`;
+  const ignorePatterns = ALWAYS_IGNORED.concat(ignore).flatMap(toIgnorePatterns);
+
+  /** @param {FileEntry} entry */
+  const relative = (entry) =>
+    path.relative(cwd, path.join(entry.parentPath, entry.name)).split(path.sep).join("/");
+
+  /** @type {string[]} */
+  const files = [];
+  const entries = fileSystem.glob(pattern, {
+    cwd,
+    withFileTypes: true,
+    exclude: (entry) => ignorePatterns.some((p) => path.posix.matchesGlob(relative(entry), p)),
+  });
+  for await (const entry of entries) {
+    if (entry.isFile()) {
+      files.push(relative(entry));
+    }
   }
-
-  return patterns.concat(pattern);
-}
-
-/**
- * @param {Buffer|string} key
- * @returns {boolean} true if `key` is a PEM encoded private key
- */
-function isPrivateKey (key) {
-  return (typeof key === "string" || key instanceof Buffer)
-    && /-----BEGIN (RSA )?PRIVATE KEY-----/.test(key.toString());
-}
-
-/**
- * @param {Buffer|string} privateKey PEM encoded private key
- * @param {"der"|"pem"} [format="der"]
- * @returns {Buffer|string}
- */
-function publicKeyFrom (privateKey, format) {
-  var key = new RSA(privateKey);
-
-  return key.exportKey(format === "pem" ? "pkcs8-public-pem" : "pkcs8-public-der");
+  return files.sort();
 }
 
 class ChromeExtension {
+  /**
+   * CRX2 format. Deprecated: Chrome refuses it since version 73.
+   *
+   * @type {2}
+   */
+  static CRX_V2 = 2;
+
+  /**
+   * CRX3 format, the default.
+   *
+   * @type {3}
+   */
+  static CRX_V3 = 3;
+
+  /**
+   * @param {Options} [attrs]
+   */
   constructor(attrs) {
-    // Setup defaults
-    Object.assign(this, DEFAULTS, attrs);
+    /** @type {string | null} */
+    this.appId = DEFAULTS.appId;
+    /** @type {string | string[]} */
+    this.rootDirectory = DEFAULTS.rootDirectory;
+    /** @type {Buffer | null} */
+    this.publicKey = DEFAULTS.publicKey;
+    /** @type {Buffer | string | null} */
+    this.privateKey = DEFAULTS.privateKey;
+    /** @type {string | null} */
+    this.codebase = DEFAULTS.codebase;
+    /** @type {string | null} */
+    this.path = DEFAULTS.path;
+    /** @type {string} */
+    this.src = DEFAULTS.src;
+    /** @type {string[]} */
+    this.ignore = DEFAULTS.ignore;
+    /** @type {CrxVersion} */
+    this.version = /** @type {CrxVersion} */ (ChromeExtension.CRX_V3);
+    /** @type {number | undefined} */
+    this.maxBuffer = undefined;
+    /** @type {FileSystem} */
+    this.fs = DEFAULTS.fs;
+    /** @type {Manifest} */
+    this.manifest = /** @type {Manifest} */ ({});
 
-    // accepts "2" or "3" as well (e.g. from a config file or an env variable)
-    this.version = Number(this.version);
+    Object.assign(this, attrs);
 
-    if (this.version === 2) {
+    // Accepts "2" or "3" as well (e.g. from a config file or an environment variable).
+    this.version = /** @type {CrxVersion} */ (Number(this.version));
+
+    if (this.version === ChromeExtension.CRX_V2) {
       deprecate(
         "CRX2 is deprecated: Chrome refuses CRX2 packages since version 73. Use version 3.",
-        "CRX_DEP_CRX2"
+        "CRX_DEP_CRX2",
       );
     }
 
@@ -98,214 +197,173 @@ class ChromeExtension {
       deprecate("The maxBuffer option is deprecated and has no effect.", "CRX_DEP_MAXBUFFER");
     }
 
+    /** @type {boolean} */
     this.loaded = false;
   }
 
   /**
    * Packs the content of the extension in a crx file.
    *
-   * @param {Buffer=} contentsBuffer
-   * @returns {Promise}
+   * @param {Buffer} [contentsBuffer] Zip content, defaults to `loadContents()`.
+   * @returns {Promise<Buffer>}
    * @example
    *
    * crx.pack().then(function(crxContent){
    *  // do something with the crxContent binary data
    * });
-   *
    */
-  pack (contentsBuffer) {
+  async pack(contentsBuffer) {
     if (!this.loaded) {
-      return this.load().then(this.pack.bind(this, contentsBuffer));
+      await this.load();
     }
 
-    var selfie = this;
-    var packP = [
+    const [publicKey, contents] = await Promise.all([
       this.generatePublicKey(),
-      contentsBuffer || selfie.loadContents()
-    ];
+      contentsBuffer || this.loadContents(),
+    ]);
 
-    return Promise.all(packP).then(function(outputs) {
-      var publicKey = outputs[0];
-      var contents = outputs[1];
+    this.publicKey = publicKey;
 
-      selfie.publicKey = publicKey;
+    const privateKey = /** @type {Buffer | string} */ (this.privateKey);
+    if (this.version === ChromeExtension.CRX_V2) {
+      return crx2(privateKey, publicKey, contents);
+    }
 
-      if (selfie.version === 2) {
-        return crx2(selfie.privateKey, publicKey, contents);
-      }
-
-      return crx3(selfie.privateKey, publicKey, contents);
-    });
+    return crx3(privateKey, publicKey, contents);
   }
 
   /**
-   * Loads extension manifest and copies its content to a workable path.
+   * Loads the extension manifest, from a directory or a list of files.
    *
-   * @param {string=} path
-   * @returns {Promise}
+   * @param {string | string[]} [pathOrFiles]
+   * @returns {Promise<this>}
    */
-  load (path) {
-    var selfie = this;
+  async load(pathOrFiles) {
+    for (const method of /** @type {const} */ (["readFile", "glob"])) {
+      if (typeof this.fs?.[method] !== "function") {
+        throw new TypeError(`The fs option has no ${method}() function.`);
+      }
+    }
 
-    return resolve(path || selfie.rootDirectory).then(function(metadata) {
-      selfie.path = metadata.path;
-      selfie.src = metadata.src;
+    const metadata = await resolve(pathOrFiles || this.rootDirectory);
 
-      var manifestPath = join(selfie.path, "manifest.json");
-      delete require.cache[manifestPath];
+    this.path = metadata.path;
+    this.src = metadata.src;
+    const manifest = await this.fs.readFile(path.join(metadata.path, "manifest.json"));
+    this.manifest = JSON.parse(new TextDecoder().decode(manifest));
+    this.loaded = true;
 
-      selfie.manifest = require(manifestPath);
-      selfie.loaded = true;
-
-      return selfie;
-    });
+    return this;
   }
 
   /**
-   * Generates a public key.
+   * Generates the public key from `privateKey`.
+   * DER (default) resolves to a Buffer, PEM resolves to a string.
    *
    * BC BREAK `this.publicKey` is not stored anymore (since 1.0.0)
-   * BC BREAK callback parameter has been removed in favor to the promise interface.
    *
-   * @param {"der"|"pem"} [format="der"] DER (Buffer) or PEM (string, SPKI/PKCS#8 public key)
-   * @returns {Promise} Resolves to a {Buffer} (DER) or a {string} (PEM) containing the public key
+   * @overload
+   * @param {"der"} [format]
+   * @returns {Promise<Buffer>}
+   */
+  /**
+   * @overload
+   * @param {"pem"} format
+   * @returns {Promise<string>}
+   */
+  /**
+   * @param {"der" | "pem"} [format="der"] DER (Buffer) or PEM (string, SPKI
+   *   public key).
+   * @returns {Promise<Buffer | string>}
    * @example
    *
    * crx.generatePublicKey().then(function(publicKey){
-   *   // do something with publicKey
    *   // publicKey.toString("base64") is the `key` value of manifest.json
    * });
    */
-  generatePublicKey (format) {
-    var privateKey = this.privateKey;
+  async generatePublicKey(format = "der") {
+    if (!this.privateKey) {
+      throw new Error(
+        "Impossible to generate a public key: privateKey option has not been defined or is empty.",
+      );
+    }
 
-    return new Promise(function(resolve, reject) {
-      if (!privateKey) {
-        return reject(new Error(
-          "Impossible to generate a public key: privateKey option has not been defined or is empty."
-        ));
-      }
-
-      resolve(publicKeyFrom(privateKey, format));
-    });
+    // No trailing newline in PEM, as in crx 5.x.
+    return format === "pem"
+      ? publicKey(this.privateKey, { format: "pem" }).trimEnd()
+      : publicKey(this.privateKey, { format: "der" });
   }
 
   /**
+   * Zips the extension files. `load()` must have been called first.
    *
    * BC BREAK `this.contents` is not stored anymore (since 1.0.0)
    *
-   * @returns {Promise}
+   * @returns {Promise<Buffer>}
    */
-  loadContents () {
-    var selfie = this;
+  async loadContents() {
+    if (!this.loaded) {
+      throw new Error("crx.load needs to be called first in order to prepare the workspace.");
+    }
 
-    return new Promise(function(resolve, reject) {
-      var archive = archiver("zip", { zlib: { level: 9 }});
-      var chunks = [];
+    const cwd = /** @type {string} */ (this.path);
+    const files = await listFiles(this.fs, cwd, this.src, this.ignore);
+    const entries = await Promise.all(
+      files.map(async (file) => ({
+        path: file,
+        content: await this.fs.readFile(path.join(cwd, file)),
+      })),
+    );
 
-      if (!selfie.loaded) {
-        throw new Error(
-          "crx.load needs to be called first in order to prepare the workspace."
-        );
-      }
-
-      archive.on("error", reject);
-
-      /*
-        TODO: Remove in v4.
-        It will be better to resolve an archive object
-        rather than fitting everything in memory.
-
-        @see https://github.com/oncletom/crx/issues/61
-      */
-      archive.on("data", function(buf) {
-        chunks.push(buf);
-      });
-
-      archive.on("finish", function() {
-        resolve(Buffer.concat(chunks));
-      });
-
-      archive
-        .glob(selfie.src, {
-          cwd: selfie.path,
-          matchBase: true,
-          ignore: ALWAYS_IGNORED.concat(selfie.ignore).reduce(toIgnorePatterns, [])
-        })
-        .finalize();
-    });
+    return zip(entries);
   }
 
   /**
-   * Generates an appId from a public key, a private key (PEM) or a path.
-   * Without argument, uses `publicKey`, then `privateKey`; throws if none is set.
+   * Generates the extension ID from a public key (DER), a private key (PEM)
+   * or a path. Without argument, uses `publicKey`, then `privateKey`.
    *
    * BC BREAK `this.appId` is not stored anymore (since 1.0.0)
-   * BC BREAK introduced `publicKey` parameter as it is not stored any more since 2.0.0
    *
-   * @param {Buffer|string} [keyOrPath] a public key (DER), a private key (PEM) or a path
+   * @param {Buffer | string} [keyOrPath] a public key (DER), a private key
+   *   (PEM) or a path
    * @returns {string}
    */
-  generateAppId (keyOrPath) {
-    keyOrPath = keyOrPath || this.publicKey || this.privateKey;
+  generateAppId(keyOrPath) {
+    const key = keyOrPath || this.publicKey || this.privateKey;
 
-    if (isPrivateKey(keyOrPath)) {
-      keyOrPath = publicKeyFrom(keyOrPath);
-    }
-
-    if (typeof keyOrPath !== "string" && !(keyOrPath instanceof Buffer)) {
+    if (typeof key !== "string" && !(key instanceof Uint8Array)) {
       throw new Error("Public key is neither set, nor given");
     }
 
-    // Handling Windows Path
-    // Possibly to be moved in a different method
-    if (typeof keyOrPath === "string") {
-      var charCode = keyOrPath.charCodeAt(0);
-
-      // 65 (A) < charCode < 122 (z)
-      if (charCode >= 65 && charCode <= 122 && keyOrPath[1] === ":") {
-        keyOrPath = keyOrPath[0].toUpperCase() + keyOrPath.slice(1);
-
-        keyOrPath = Buffer.from(keyOrPath, "utf-16le");
-      }
-    }
-
-    return crypto
-      .createHash("sha256")
-      .update(keyOrPath)
-      .digest()
-      .toString("hex")
-      .split("")
-      .map(x => (parseInt(x, 16) + 0x0a).toString(26))
-      .join("")
-      .slice(0, 32);
+    return appId(key);
   }
 
   /**
-   * Generates an updateXML file from the extension content.
+   * Generates the update.xml file content. Requires `codebase`.
    *
    * If manifest does not include `minimum_chrome_version`, defaults to:
    * - '29.0.0' for CRX2, which is earliest extensions API available
-   * - '64.0.3242' for CRX3, which is when Chrome etension packager switched to CRX3
+   * - '64.0.3242' for CRX3, which is when Chrome extension packager switched to CRX3
    *
    * BC BREAK `this.updateXML` is not stored anymore (since 1.0.0)
    *
    * @see
    *   [Chrome Extensions APIs]{@link https://developer.chrome.com/extensions/api_index}
    * @see
-   *   [Chrome verions]{@link https://en.wikipedia.org/wiki/Google_Chrome_version_history}
+   *   [Chrome versions]{@link https://en.wikipedia.org/wiki/Google_Chrome_version_history}
    * @see
    *   [Chromium switches to CRX3]{@link https://chromium.googlesource.com/chromium/src.git/+/b8bc9f99ef4ad6223dfdcafd924051561c05ac75}
    * @returns {Buffer}
    */
-  generateUpdateXML () {
+  generateUpdateXML() {
     if (!this.codebase) {
       throw new Error("No URL provided for update.xml.");
     }
 
-    var browserVersion = this.manifest.minimum_chrome_version
-      || (this.version < 3 && "29.0.0") // Earliest version with extensions API
-      || "64.0.3242"; // Chrome started generating CRX3 packages
+    const browserVersion =
+      this.manifest.minimum_chrome_version ||
+      (this.version < 3 && "29.0.0") || // Earliest version with extensions API
+      "64.0.3242"; // Chrome started generating CRX3 packages
 
     return Buffer.from(`<?xml version='1.0' encoding='UTF-8'?>
 <gupdate xmlns='http://www.google.com/update2/response' protocol='2.0'>
@@ -316,4 +374,6 @@ class ChromeExtension {
   }
 }
 
-module.exports = ChromeExtension;
+export default ChromeExtension;
+// `require("crx")` returns the class, as in crx 5.x.
+export { ChromeExtension as "module.exports" };

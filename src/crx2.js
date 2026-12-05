@@ -1,55 +1,23 @@
-"use strict";
-
-var crypto = require("crypto");
+import { createSign } from "node:crypto";
 
 /**
- * Generates and returns a signed package from extension content.
+ * Generates a CRX2 package: header, public key, SHA-1 signature, then the
+ * zip content.
  *
- * BC BREAK `this.package` is not stored anymore (since 1.0.0)
- *
- * @param {Buffer} signature
- * @param {Buffer} publicKey
- * @param {Buffer} contents
+ * @deprecated Chrome refuses CRX2 packages since version 73.
+ * @param {import("./keys.js").KeyInput} privateKey PEM private key.
+ * @param {Uint8Array} publicKey DER SPKI public key.
+ * @param {Uint8Array} contents Zip archive.
  * @returns {Buffer}
  */
-module.exports = function generatePackage (privateKey, publicKey, contents) {
-  var signature = generateSignature(privateKey, contents);
+export default function generatePackage(privateKey, publicKey, contents) {
+  const signature = createSign("sha1").update(contents).sign(privateKey);
 
-  var keyLength = publicKey.length;
-  var sigLength = signature.length;
-  var zipLength = contents.length;
-  var length = 16 + keyLength + sigLength + zipLength;
+  const header = Buffer.alloc(16);
+  header.write("Cr24", 0, "latin1");
+  header.writeUInt32LE(2, 4);
+  header.writeUInt32LE(publicKey.length, 8);
+  header.writeUInt32LE(signature.length, 12);
 
-  var crx = Buffer.alloc(length);
-
-  crx.write("Cr24" + new Array(13).join("\x00"), "binary");
-
-  crx[4] = 2;
-  crx.writeUInt32LE(keyLength, 8);
-  crx.writeUInt32LE(sigLength, 12);
-
-  publicKey.copy(crx, 16);
-  signature.copy(crx, 16 + keyLength);
-  contents.copy(crx, 16 + keyLength + sigLength);
-
-  return crx;
-};
-
-/**
- * Generates a SHA1 package signature.
- *
- * BC BREAK `this.signature` is not stored anymore (since 1.0.0)
- *
- * @param {Buffer} privateKey
- * @param {Buffer} contents
- * @returns {Buffer}
- */
-function generateSignature (privateKey, contents) {
-  return Buffer.from(
-    crypto
-      .createSign("sha1")
-      .update(contents)
-      .sign(privateKey),
-    "binary"
-  );
+  return Buffer.concat([header, publicKey, signature, contents]);
 }

@@ -1,128 +1,73 @@
-"use strict";
-
-var PBf = require("pbf");
-var crypto = require("crypto");
-var crx = require("./crx3.js.pb");
+import { createHash, createSign } from "node:crypto";
+import { encodeCrxFileHeader, encodeSignedData } from "./protobuf.js";
 
 /**
- * Generates and returns a signed package from extension content.
- *
- * Based on `crx_creator` from Chromium project.
- *
- * @see {@link https://github.com/chromium/chromium/blob/master/components/crx_file/crx_creator.cc}
- * @param {Buffer} privateKey
- * @param {Buffer} publicKey
- * @param {Buffer} contents
- * @returns {Buffer}
+ * Magic number of CRX files.
+ * @see {@link https://chromium.googlesource.com/chromium/src/+/main/components/crx_file/crx3.proto}
  */
-module.exports = function generatePackage (privateKey, publicKey, contents) {
-  var pb;
+const kSignature = Buffer.from("Cr24", "latin1");
 
-  pb = new PBf();
-  crx.SignedData.write({
-    crx_id: getCrxId(publicKey)
-  }, pb);
-  var signedHeaderData = pb.finish();
+/** Format version, as a 32-bit little-endian number. */
+const kVersion = Buffer.from([3, 0, 0, 0]);
 
-  pb = new PBf();
-  crx.CrxFileHeader.write({
-    sha256_with_rsa: [{
-      public_key: publicKey,
-      signature : generateSignature(privateKey, signedHeaderData, contents)
-    }],
-    signed_header_data: signedHeaderData
-  }, pb);
-  var header = Buffer.from(pb.finish());
+/** Prefix of the signed data. */
+const kSignatureContext = Buffer.from("CRX3 SignedData\x00", "latin1");
 
-  var size =
-    kSignature.length + // Magic constant
-    kVersion.length + // Version number
-    SIZE_BYTES + // Header size
-    header.length +
-    contents.length;
-
-  var result = Buffer.allocUnsafe(size);
-
-  var index = 0;
-  kSignature.copy(result, index);
-  kVersion.copy(result, index += kSignature.length);
-  result.writeUInt32LE(header.length, index += kVersion.length);
-  header.copy(result, index += SIZE_BYTES);
-  contents.copy(result, index += header.length);
-
-  return result;
-};
-
-/**
- * CRX IDs are 16 bytes long
- * @constant
- */
+/** CRX IDs are the first 16 bytes of the SHA-256 of the public key. */
 const CRX_ID_SIZE = 16;
 
 /**
- * CRX3 uses 32bit numbers in various places,
- * so let's prepare size constant for that.
- * @constant
- */
-const SIZE_BYTES = 4;
-
-/**
- * Used for file format.
- * @see {@link https://github.com/chromium/chromium/blob/master/components/crx_file/crx3.proto}
- * @constant
- */
-const kSignature = Buffer.from("Cr24", "utf8");
-
-/**
- * Used for file format.
- * @see {@link https://github.com/chromium/chromium/blob/master/components/crx_file/crx3.proto}
- * @constant
- */
-const kVersion = Buffer.from([3, 0, 0, 0]);
-
-/**
- * Used for generating package signatures.
- * @see {@link https://github.com/chromium/chromium/blob/master/components/crx_file/crx3.proto}
- * @constant
- */
-const kSignatureContext = Buffer.from("CRX3 SignedData\x00", "utf8");
-
-/**
- * Given public key data, returns CRX ID.
+ * Generates a signed CRX3 package from the extension content.
  *
- * @param {Buffer} publicKey
+ * Based on `crx_creator` from the Chromium project.
+ *
+ * @see {@link https://chromium.googlesource.com/chromium/src/+/main/components/crx_file/crx_creator.cc}
+ * @param {import("./keys.js").KeyInput} privateKey PEM private key.
+ * @param {Uint8Array} publicKey DER SPKI public key.
+ * @param {Uint8Array} contents Zip archive.
  * @returns {Buffer}
  */
-function getCrxId (publicKey) {
-  var hash = crypto.createHash("sha256");
-  hash.update(publicKey);
-  return hash.digest().slice(0, CRX_ID_SIZE);
+export default function generatePackage(privateKey, publicKey, contents) {
+  const crxId = createHash("sha256").update(publicKey).digest().subarray(0, CRX_ID_SIZE);
+  const signedHeaderData = encodeSignedData({ crxId });
+
+  const header = encodeCrxFileHeader({
+    sha256WithRsa: [
+      {
+        publicKey,
+        signature: generateSignature(privateKey, signedHeaderData, contents),
+      },
+    ],
+    signedHeaderData,
+  });
+
+  return Buffer.concat([kSignature, kVersion, uint32LE(header.length), header, contents]);
 }
 
 /**
-* Generates and returns a signature.
-*
-* @param {Buffer} privateKey
-* @param {Buffer} signedHeaderData
-* @param {Buffer} contents
-* @returns {Buffer}
-*/
-function generateSignature (privateKey, signedHeaderData, contents) {
-  var hash = crypto.createSign("sha256");
+ * Signs the context, the size and content of the signed header data, then
+ * the zip content.
+ *
+ * @param {import("./keys.js").KeyInput} privateKey
+ * @param {Uint8Array} signedHeaderData
+ * @param {Uint8Array} contents
+ * @returns {Buffer}
+ */
+function generateSignature(privateKey, signedHeaderData, contents) {
+  return createSign("sha256")
+    .update(kSignatureContext)
+    .update(uint32LE(signedHeaderData.length))
+    .update(signedHeaderData)
+    .update(contents)
+    .sign(privateKey);
+}
 
-  // Magic constant
-  hash.update(kSignatureContext);
-
-  // Size of signed_header_data
-  var sizeOctets = Buffer.allocUnsafe(SIZE_BYTES);
-  sizeOctets.writeUInt32LE(signedHeaderData.length, 0);
-  hash.update(sizeOctets);
-
-  // Content of signed_header_data
-  hash.update(signedHeaderData);
-
-  // ZIP content
-  hash.update(contents);
-
-  return Buffer.from(hash.sign(privateKey), "binary");
+/**
+ * @param {number} n
+ * @returns {Buffer}
+ */
+function uint32LE(n) {
+  const b = Buffer.alloc(4);
+  b.writeUInt32LE(n);
+  return b;
 }

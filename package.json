@@ -1,50 +1,47 @@
 {
-  "author": "Jed Schmidt <tr@nslator.jp> (http://jed.is)",
   "name": "crx",
+  "version": "6.0.0",
   "description": "crx is a utility to package Google Chrome extensions via a Node API and the command line",
-  "version": "5.1.0",
-  "license": "MIT",
   "homepage": "https://github.com/thom4parisot/crx",
+  "license": "MIT",
+  "author": "Jed Schmidt <tr@nslator.jp> (http://jed.is)",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/thom4parisot/crx.git"
   },
-  "main": "./src/index.js",
-  "types": "./types.d.ts",
   "bin": {
     "crx": "./src/cli.js"
   },
   "files": [
     "src",
-    "types.d.ts"
+    "types"
   ],
-  "engines": {
-    "node": ">=10"
+  "type": "module",
+  "main": "./src/index.js",
+  "types": "./types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./package.json": "./package.json"
   },
   "scripts": {
-    "test": "nyc tape ./test/*.js",
-    "posttest": "eslint src/*.js"
-  },
-  "nyc": {
-    "functions": 100,
-    "statements": 100,
-    "branches": 100,
-    "check-coverage": true,
-    "reporter": [
-      "text",
-      "html"
-    ]
-  },
-  "dependencies": {
-    "archiver": "^4.0.2",
-    "commander": "^2.20.0",
-    "node-rsa": "^1.0.5",
-    "pbf": "^3.2.0"
+    "test": "node --test --experimental-test-coverage --test-coverage-include=src/** --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 test/",
+    "posttest": "npm run lint && npm run typecheck",
+    "lint": "oxlint && oxfmt --check",
+    "format": "oxfmt",
+    "typecheck": "tsc --noEmit",
+    "build:types": "tsc -p tsconfig.types.json",
+    "prepack": "npm run build:types"
   },
   "devDependencies": {
-    "adm-zip": "^0.4.13",
-    "eslint": "^5.16.0",
-    "nyc": "^14.1.1",
-    "tape": "^4.11.0"
+    "@types/node": "^26.6.11",
+    "oxfmt": "^0.81.0",
+    "oxlint": "^1.96.0",
+    "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=26"
   }
 }
