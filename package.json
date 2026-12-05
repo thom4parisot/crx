@@ -10,6 +10,7 @@
     "url": "git://github.com/oncletom/crx.git"
   },
   "main": "./src/index.js",
+  "types": "./types.d.ts",
   "bin": {
     "crx": "./src/cli.js"
   },
