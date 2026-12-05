@@ -1,6 +1,6 @@
 ## Change Log
 
-### 5.1.0 (unreleased)
+### 5.1.0 (2026/12/05)
 
 Maintenance release, no breaking change. Last series supporting Node ≥ 10 and CommonJS: v6 will be ESM-only and require Node ≥ 26.
 
